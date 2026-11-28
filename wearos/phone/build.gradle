@@ -6,11 +6,12 @@ android {
         applicationId 'org.pebbleos.wear'
         minSdk 28
         targetSdk 36
-        versionCode 10
-        versionName '0.9-dev'
+        versionCode 16
+        versionName '0.10.0-dev'
     }
     sourceSets.main.java.srcDirs += ['../common/src/main/java', '../common-ui/src/main/java']
     sourceSets.main.res.srcDirs += ['../common-ui/src/main/res']
+    buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
 }

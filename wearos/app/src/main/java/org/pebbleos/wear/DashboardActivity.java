@@ -33,10 +33,9 @@ public final class DashboardActivity extends FragmentActivity {
     private void render() {
         scroll=new ScrollView(this);scroll.setBackgroundColor(Ui.BG);scroll.setFillViewport(true);scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         body=Ui.column(this);int edge=Ui.dp(this,16);body.setPadding(edge,Ui.dp(this,page.equals("home") ? 30 : 40),edge,Ui.dp(this,64));scroll.addView(body);setContentView(scroll);
-        String title=switch(page) {case "apps"->"Apps";case "connection"->"Connection";case "health"->"Health";case "power"->"Battery & behavior";case "about"->"About Pebble";default->"Pebble Wear";};
-        TextView eyebrow=Ui.label(this,page.equals("home") ? "YOUR VIRTUAL PEBBLE" : "PEBBLE WEAR");eyebrow.setGravity(Gravity.CENTER);Ui.add(body,eyebrow);
+        String title=switch(page) {case "apps"->"Apps";case "connection"->"Connect phone";case "health"->"Health";case "power"->"Battery & behavior";case "about"->"About Pebble";case "controls"->"Using Pebble";default->"Pebble Wear";};
         TextView heading=Ui.title(this,title,page.equals("power") ? 23 : 27);heading.setGravity(Gravity.CENTER);Ui.add(body,heading);
-        switch(page) { case "apps": apps();break;case "connection": connection();break;case "health": health();break;case "power": power();break;case "about": about();break;default:home(); }
+        switch(page) { case "apps": apps();break;case "connection": connection();break;case "health": health();break;case "power": power();break;case "about": about();break;case "controls": controls();break;default:home(); }
         if(!page.equals("home"))button("Back to controls",false,()->show("home"));
         scroll.setFocusable(true);scroll.requestFocus();
     }
@@ -45,11 +44,18 @@ public final class DashboardActivity extends FragmentActivity {
     private void home() {
         ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_pebble);body.addView(icon,new LinearLayout.LayoutParams(-1,Ui.dp(this,48)));Ui.gap(body,8);
         button("Open Pebble",true,()->startActivity(new Intent(this,MainActivity.class)));
-        row("Apps","Install a .pbw",()->show("apps"));
-        row("Connection",RuntimeService.enabled(this) ? "Phone bridge on" : "Phone bridge off",()->show("connection"));
+        row("Connect phone",RuntimeService.enabled(this) ? "Phone connection on" : "Add your watch to Pebble",()->show("connection"));
+        row("Using Pebble","Learn the on-screen buttons",()->show("controls"));
+        row("Apps","Install from a file",()->show("apps"));
         row("Health","Android does the tracking",()->show("health"));
         row("Battery & behavior","Sleep, display and recovery",()->show("power"));
         row("About","Runtime & compatibility",()->show("about"));
+    }
+    private void controls() {
+        row("Move and select","Tap the upper or lower button on the right to move. Tap the middle button to select.",null);
+        row("Go back","Tap the button on the left. Inside a touch app, use the center of the screen.",null);
+        row("Open these controls","Touch and hold near the top edge of the screen.",null);
+        button("Open Pebble",true,()->startActivity(new Intent(this,MainActivity.class)));
     }
     private void apps() {
         button("Install .pbw",true,this::choosePbw);
@@ -61,9 +67,8 @@ public final class DashboardActivity extends FragmentActivity {
     }
     private void connection() {
         boolean enabled=RuntimeService.enabled(this);
-        button(enabled ? "Turn bridge off" : "Enable phone bridge",true,()-> { RuntimeService.enable(this,!enabled);render(); });
-        row(enabled ? "Bridge is on" : "Bridge is off",enabled ? "Available to your paired phone. Firmware can still sleep." : "Turn it on here and in the phone app.",null);
-        row("Finish on your phone","Choose this watch in Pebble Wear, then connect it to the official Pebble app.",null);
+        button(enabled ? "Turn phone connection off" : "Turn phone connection on",true,()-> { RuntimeService.enable(this,!enabled);render(); });
+        row(enabled ? "Continue on your phone" : "Already paired with Wear OS?",enabled ? "Open Pebble Wear on your phone and follow Set up my watch." : "Pair this watch with your phone first using the app it came with.",null);
         button("Allow notifications",false,()-> { if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},1);else Toast.makeText(this,"Notifications available",Toast.LENGTH_SHORT).show(); });
     }
     private String grant(String permission) { return checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED ? "Allowed" : "Not allowed"; }
@@ -86,10 +91,15 @@ public final class DashboardActivity extends FragmentActivity {
         row("Display budget",switch(mode) {case "saver"->"Battery saver · up to 10 fps";case "smooth"->"Smooth · up to 60 fps";default->"Balanced · up to 30 fps";},()->new AlertDialog.Builder(this).setTitle("Display budget").setSingleChoiceItems(new String[]{"Battery saver · 10 fps","Balanced · 30 fps","Smooth · 60 fps"},mode.equals("saver")?0:mode.equals("smooth")?2:1,(d,w)-> {
             prefs().edit().putString("renderMode",new String[]{"saver","balanced","smooth"}[w]).apply();RuntimeBridge.INSTANCE.renderPolicyChanged();d.dismiss();render();
         }).show());
-        row("Timers keep running","Opening Pebble starts an ongoing session. Apps, watchfaces and workers keep executing when hidden or dimmed. This uses more battery.",null);
-        row("When the display dims","Your Pebble image stays visible with occasional captures. Hidden frame delivery, raw sensors and audio stop; guest timers continue.",null);
+        boolean keepRunning=GuestSessionService.keepRunning(this);
+        row("Keep running with screen off",keepRunning ? "On · Pebble apps and timers stay active. Uses more battery." : "Off · Pebble can sleep when you leave it. App timers can wait until you return.",()-> {
+            prefs().edit().putBoolean("keepRunning",!keepRunning).apply();
+            if(keepRunning)GuestSessionService.pause(this);
+            render();
+        });
+        row("When the display dims","Your Pebble face can stay visible in a dim, occasionally refreshed view.",null);
         PowerManager power=getSystemService(PowerManager.class);
-        button(power.isIgnoringBatteryOptimizations(getPackageName()) ? "Background execution · unrestricted" : "Allow execution during Doze",false,()-> {
+        button(power.isIgnoringBatteryOptimizations(getPackageName()) ? "Background battery access · allowed" : "Allow background battery access",false,()-> {
             try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:"+getPackageName()))); }
             catch(ActivityNotFoundException unavailable) { Toast.makeText(this,"Battery exemption settings are unavailable on this watch",Toast.LENGTH_LONG).show(); }
         });

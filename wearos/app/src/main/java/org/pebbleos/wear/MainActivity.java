@@ -108,7 +108,7 @@ public final class MainActivity extends FragmentActivity
         super.onResume();
         resumed = true;
         if (view != null) {
-            try { GuestSessionService.start(this); }
+            try { if (GuestSessionService.keepRunning(this)) GuestSessionService.start(this); }
             catch (RuntimeException error) {
                 Log.w("PebbleRuntime", "Background session unavailable", error);
                 Toast.makeText(this, "Background session unavailable; keep Pebble visible or reopen it", Toast.LENGTH_LONG).show();

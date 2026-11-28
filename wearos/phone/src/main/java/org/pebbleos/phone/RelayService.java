@@ -20,15 +20,29 @@ public final class RelayService extends Service {
     private volatile ChannelClient.Channel activeChannel;
     private volatile String activeNode;
     private volatile boolean stopped;
-    private int failures;
+    private volatile int failures;
     private static final Wire.Frame END = new Wire.Frame(-1,new byte[0]);
     static void enable(Context c, boolean enabled) {
-        c.getSharedPreferences("bridge",0).edit().putBoolean("relay",enabled).apply();
+        SharedPreferences prefs = c.getSharedPreferences("bridge",0);
+        boolean previouslyEnabled = prefs.getBoolean("relay", false);
+        if (previouslyEnabled != enabled) {
+            prefs.edit().putBoolean("relay", enabled).putBoolean("linked", false)
+                    .putString("relayStatus", enabled ? "Getting your phone ready…" : "Phone connection is off").apply();
+        }
         Intent intent = new Intent(c,RelayService.class);
-        if (enabled) c.startForegroundService(intent); else { c.stopService(intent); status(c,"Disabled"); }
+        if (enabled) {
+            try { c.startForegroundService(intent); }
+            catch (RuntimeException error) {
+                prefs.edit().putBoolean("relay", previouslyEnabled).apply();
+                throw error;
+            }
+        } else c.stopService(intent);
     }
-    private static void status(Context c, String message) {
-        c.getSharedPreferences("bridge",0).edit().putString("relayStatus",message).putLong("statusAt",System.currentTimeMillis()).apply();
+    private static void status(Context c, String message) { status(c, message, false); }
+    private static void status(Context c, String message, boolean linked) {
+        c.getSharedPreferences("bridge", 0).edit().putString("relayStatus", message)
+                .putBoolean("linked", linked)
+                .putLong("statusAt", System.currentTimeMillis()).apply();
     }
     private final CapabilityClient.OnCapabilityChangedListener capabilities = info -> {
         synchronized (changed) { available = info; changed.notifyAll(); }
@@ -41,9 +55,9 @@ public final class RelayService extends Service {
             new NotificationChannel("relay","Pebble watch connection",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         startForeground(1,new Notification.Builder(this,"relay").setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Pebble Wear bridge").setContentText("Open for connection status").setOngoing(true).setContentIntent(open).build());
+            .setContentTitle("Pebble Wear").setContentText("Your watch connection is on").setOngoing(true).setContentIntent(open).build());
         Wearable.getCapabilityClient(this).addListener(capabilities,"pebble_firmware")
-            .addOnFailureListener(error -> status(this,"Wear connection unavailable: " + error.getMessage()));
+            .addOnFailureListener(error -> status(this,"Watch connection unavailable"));
         io.execute(this::serve);
     }
     private void serve() {
@@ -52,8 +66,7 @@ public final class RelayService extends Service {
             listener.bind(new InetSocketAddress("127.0.0.1",Wire.PORT),1);
             server = listener;
             while (!stopped) {
-                String lastError = getSharedPreferences("bridge",0).getString("lastError","");
-                status(this,"Listening on 127.0.0.1:" + Wire.PORT + (lastError.isEmpty() ? "" : " — " + lastError));
+                status(this, "Ready for the Pebble app");
                 try (Socket socket = listener.accept()) {
                     connected = socket; socket.setTcpNoDelay(true); relay(socket);
                 } catch (Exception error) {
@@ -61,12 +74,12 @@ public final class RelayService extends Service {
                         String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
                         getSharedPreferences("bridge",0).edit().putString("lastError",message).apply();
                         long delay = Math.min(30000,1000L << Math.min(5,failures++));
-                        status(this,"Retrying in " + delay/1000 + "s: " + message);
+                        status(this, "Reconnecting to your watch…");
                         synchronized (changed) { try { changed.wait(delay); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); } }
                     }
                 } finally { activeNode = null; disconnect(); connected = null; }
             }
-        } catch (IOException error) { if (!stopped) status(this,"Cannot open local relay: " + error.getMessage()); }
+        } catch (IOException error) { if (!stopped) status(this,"Could not start phone connection. Turn it off and try again."); }
     }
     private Node watch() throws Exception {
         available = Tasks.await(Wearable.getCapabilityClient(this).getCapability("pebble_firmware",CapabilityClient.FILTER_REACHABLE),5,TimeUnit.SECONDS);
@@ -83,7 +96,7 @@ public final class RelayService extends Service {
                 }
                 long remaining = end-android.os.SystemClock.elapsedRealtime();
                 if (remaining <= 0) throw new IOException("Watch unavailable; enable its bridge and check Wear OS pairing");
-                status(this,"Waiting for watch; phone frames buffered with backpressure");
+                status(this,"Waiting for your watch");
                 changed.wait(remaining);
             }
         }
@@ -105,21 +118,28 @@ public final class RelayService extends Service {
             Node node = watch(); activeNode = node.getId();
             if (getSharedPreferences("bridge",0).getString("watch","").isEmpty())
                 getSharedPreferences("bridge",0).edit().putString("watch",node.getId()).apply();
-            status(this,"Opening " + node.getDisplayName());
+            status(this,"Starting Pebble on " + node.getDisplayName() + "…");
             var channel = Tasks.await(client.openChannel(node.getId(),Wire.PATH),10,TimeUnit.SECONDS);
             activeChannel = channel;
             try (InputStream in = Tasks.await(client.getInputStream(channel),10,TimeUnit.SECONDS);
                  OutputStream out = Tasks.await(client.getOutputStream(channel),10,TimeUnit.SECONDS)) {
                 Future<Wire.Frame> handshake = io.submit(() -> Wire.read(in));
                 Wire.Frame hello;
-                try { hello = handshake.get(20,TimeUnit.SECONDS); }
+                try { hello = handshake.get(Wire.STARTUP_WAIT_MS + 15_000L, TimeUnit.MILLISECONDS); }
                 finally { handshake.cancel(true); }
                 if (hello == null || hello.protocol() != Wire.HELLO || hello.payload().length != 1 || hello.payload()[0] != Wire.VERSION)
                     throw new IOException("Bridge versions differ; install the matching phone and watch APKs");
-                failures = 0; getSharedPreferences("bridge",0).edit().remove("lastError").apply();
-                status(this,"Connected to " + node.getDisplayName());
                 Future<?> reverse = io.submit(() -> {
-                    try { Wire.pump(in,socket.getOutputStream(),frame -> {}); }
+                    try {
+                        Wire.Frame first = Wire.read(in);
+                        if (first == null) return;
+                        OutputStream toPebble = socket.getOutputStream();
+                        first.write(toPebble);
+                        failures = 0;
+                        getSharedPreferences("bridge",0).edit().remove("lastError").apply();
+                        status(this,"Connected to " + node.getDisplayName(), true);
+                        Wire.pump(in,toPebble,frame -> {});
+                    }
                     catch (IOException ignored) {} finally { disconnect(); }
                 });
                 try {
@@ -147,6 +167,6 @@ public final class RelayService extends Service {
         Wearable.getCapabilityClient(this).removeListener(capabilities,"pebble_firmware");
         disconnect();
         try { if (server != null) server.close(); } catch (IOException ignored) {}
-        io.shutdownNow(); status(this,"Disabled"); super.onDestroy();
+        io.shutdownNow(); status(this,"Phone connection is off"); super.onDestroy();
     }
 }

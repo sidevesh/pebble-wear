@@ -301,9 +301,11 @@ final class RuntimeBridge {
             main.postDelayed(expireLease,remaining);
         } else if (wake != null && wake.isHeld()) wake.release();
         boolean value = uiActive || leased || continuous;
-        desiredActive = value;
-        if (!value && vibrator != null) vibrator.cancel();
-        command(s -> s.active(value));
+        if (value != desiredActive) {
+            desiredActive = value;
+            if (!value && vibrator != null) vibrator.cancel();
+            command(s -> s.active(value));
+        }
     }
     void key(int key, boolean down) { command(s -> s.key(key,down)); }
     void touch(boolean down, int x, int y) { command(s -> s.touch(down,x,y)); }

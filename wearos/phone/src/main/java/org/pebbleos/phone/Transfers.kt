@@ -75,7 +75,7 @@ class TransferWorker(context: Context, parameters: WorkerParameters) : Coroutine
         val client = Wearable.getChannelClient(applicationContext)
         var channel: ChannelClient.Channel? = null
         return try {
-            withTimeout(150000) {
+            withTimeout(Wire.STARTUP_WAIT_MS + 165_000L) {
                 val caps = Wearable.getCapabilityClient(applicationContext).getCapability("pebble_firmware",CapabilityClient.FILTER_REACHABLE).await()
                 val selected = inputData.getString("watch")
                 val node = if (selected.isNullOrEmpty()) caps.nodes.singleOrNull() else caps.nodes.find { it.id == selected }

@@ -10,6 +10,7 @@ public final class Wire {
     public static final int HELLO = 0x7ffe;
     public static final byte VERSION = 2;
     public static final int PORT = 12344;
+    public static final int STARTUP_WAIT_MS = 75_000;
     public record Frame(int protocol, byte[] payload) {
         public void write(OutputStream stream) throws IOException {
             if (payload.length > 2048) throw new IOException("Oversized Pebble frame");

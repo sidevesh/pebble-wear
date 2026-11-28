@@ -73,7 +73,7 @@ public final class WatchLink extends WearableListenerService {
         ChannelClient client = Wearable.getChannelClient(this);
         Runnable close = () -> client.close(channel); links.add(close);
         android.os.Handler deadlineHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-        deadlineHandler.postDelayed(close,150000);
+        deadlineHandler.postDelayed(close,Wire.STARTUP_WAIT_MS + 150_000L);
         try (DataInputStream in = new DataInputStream(Tasks.await(client.getInputStream(channel),10,TimeUnit.SECONDS));
              DataOutputStream out = new DataOutputStream(Tasks.await(client.getOutputStream(channel),10,TimeUnit.SECONDS));
              TransferLedger ledger = new TransferLedger(this)) {
@@ -86,15 +86,15 @@ public final class WatchLink extends WearableListenerService {
             out.writeLong(partial.offset()); out.flush();
             partial.receive(in);
             byte[] archive=partial.verified();
-            RuntimeBridge runtime=RuntimeBridge.INSTANCE; runtime.start(this);
-            long boot = android.os.SystemClock.elapsedRealtime()+15000;
-            while (!runtime.nativeReady() && android.os.SystemClock.elapsedRealtime()<boot) Thread.sleep(50);
+            RuntimeBridge runtime = awaitFirmware();
             var installed = runtime.installAsync(archive);
             boolean success = false;
             long deadline = android.os.SystemClock.elapsedRealtime()+120000;
             while (android.os.SystemClock.elapsedRealtime()<deadline) {
-                runtime.lease(30000);
-                try { success = installed.get(15,TimeUnit.SECONDS); break; }
+                try (RuntimeBridge.EventLease lease = runtime.scopedLease(20_000)) {
+                    success = installed.get(15,TimeUnit.SECONDS);
+                    break;
+                }
                 catch (TimeoutException waiting) { if (!RuntimeService.enabled(this)) break; }
             }
             if (success) { ledger.complete(id,sha); partial.discard(); }
@@ -102,19 +102,34 @@ public final class WatchLink extends WearableListenerService {
         } catch (Exception error) { Log.w("PebbleTransfer","Transfer ended: " + error.getClass().getSimpleName()); }
         finally { deadlineHandler.removeCallbacks(close); links.remove(close); client.close(channel); importing.set(false); }
     }
+    private RuntimeBridge awaitFirmware() throws IOException, InterruptedException {
+        RuntimeBridge runtime = RuntimeBridge.INSTANCE;
+        runtime.start(this);
+        long deadline = android.os.SystemClock.elapsedRealtime() + Wire.STARTUP_WAIT_MS;
+        while (RuntimeService.enabled(this)) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now >= deadline) break;
+            long renewAt = Math.min(deadline, now + 25_000);
+            try (RuntimeBridge.EventLease lease = runtime.scopedLease(30_000)) {
+                while (RuntimeService.enabled(this) && android.os.SystemClock.elapsedRealtime() < renewAt) {
+                    if (runtime.nativeReady() && !runtime.nativeIsParked()) {
+                        runtime.lease(1500);
+                        return runtime;
+                    }
+                    Thread.sleep(100);
+                }
+            }
+        }
+        throw new IOException("Pebble could not start. Open it on your watch and try again.");
+    }
+
     private void connect(ChannelClient.Channel channel) {
         ChannelClient client = Wearable.getChannelClient(this);
         Runnable close = () -> client.close(channel);
         links.add(close);
         try {
             if (!RuntimeService.enabled(this)) return;
-            RuntimeBridge runtime = RuntimeBridge.INSTANCE;
-            runtime.start(this);
-            runtime.lease(15000);
-            long deadline = android.os.SystemClock.elapsedRealtime() + 12000;
-            while (!runtime.nativeReady() && android.os.SystemClock.elapsedRealtime() < deadline)
-                Thread.sleep(50);
-            if (!runtime.nativeReady()) throw new IOException("Firmware boot timed out");
+            RuntimeBridge runtime = awaitFirmware();
             try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), Wire.PORT);
                  InputStream incoming = Tasks.await(client.getInputStream(channel), 10, TimeUnit.SECONDS);
                  OutputStream outgoing = Tasks.await(client.getOutputStream(channel), 10, TimeUnit.SECONDS)) {

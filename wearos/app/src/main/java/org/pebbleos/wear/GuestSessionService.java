@@ -11,6 +11,9 @@ public final class GuestSessionService extends Service {
     private static final int NOTIFICATION = 103;
     private PowerManager.WakeLock wake;
 
+    static boolean keepRunning(Context context) {
+        return context.getSharedPreferences("runtime", 0).getBoolean("keepRunning", true);
+    }
     static void start(Context context) {
         context.startForegroundService(new Intent(context, GuestSessionService.class));
     }
