@@ -1,0 +1,18 @@
+Pebble Wear 0.9.5 full emulation
+Wear OS API 36 ARM64 test emulator, alternating 0.9.4/0.9.5/0.9.5/0.9.4
+with a clean guest on each run. 16 button presses per build. The metric
+is first changed guest image delivered to Android after a 70 ms button
+hold. A result at release may have changed during the hold.
+
+0.9.4 samples (ms): [23, 119, 127, 132, 145, 182, 222, 279, 19, 123, 124, 125, 139, 234, 239, 288]
+0.9.5 samples (ms): [0, 1, 1, 19, 23, 24, 25, 32, 1, 1, 1, 19, 20, 25, 26, 35]
+0.9.4 median 135.5 ms, maximum 288 ms.
+0.9.5 median 19.5 ms, maximum 35 ms.
+Cold guest readiness (ms): 0.9.4 4130, 3890; 0.9.5 4014, 3995.
+
+Final QEMU runs compile for ARM32 and ARM64. Tests passed for ARM and Alloy
+rendering, protocol ping, alarms, ongoing timers, ambient, parking and recovery.
+The first fast-refresh build occasionally showed a white Alloy initialization
+frame. A single settled capture on app launch addressed the reproduced test.
+Guest flash seed is byte-identical, and 1,026 CRC comparisons plus a known
+vector matched. This is not a sustained FPS, physical watch, or energy test.

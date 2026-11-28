@@ -1,0 +1,44 @@
+--- a/androidApp/src/main/AndroidManifest.xml
++++ b/androidApp/src/main/AndroidManifest.xml
+@@ -211,6 +211,10 @@
+             </intent-filter>
+         </activity-alias>
+ 
++        <activity
++            android:name="coredevices.coreapp.debug.WearSetupActivity"
++            android:exported="true" />
++
+         <!--
+             Attaches a QEMU emulator watch for automated testing. android:permission restricts the
+             sender to adb/shell and system, so no installed app can reach it; that gate is what
+--- /dev/null
++++ b/composeApp/src/androidMain/kotlin/coredevices/coreapp/debug/WearSetupActivity.kt
+@@ -0,0 +1,28 @@
++package coredevices.coreapp.debug
++
++import android.app.Activity
++import android.app.AlertDialog
++import android.os.Bundle
++import io.rebble.libpebblecommon.connection.LibPebble
++import org.koin.core.component.KoinComponent
++import org.koin.core.component.inject
++
++/** Fixed loopback endpoint; every attachment requires explicit confirmation in Pebble. */
++class WearSetupActivity : Activity(), KoinComponent {
++    private val libPebble: LibPebble by inject()
++    override fun onCreate(state: Bundle?) {
++        super.onCreate(state)
++        setResult(RESULT_CANCELED)
++        AlertDialog.Builder(this)
++            .setTitle("Connect a Wear OS Pebble watch?")
++            .setMessage("Connect Pebble to the local Pebble Wear Bridge on this phone. Enable the bridge and select your paired watch there first.")
++            .setPositiveButton("Connect") { _, _ ->
++                libPebble.addQemuWatch("127.0.0.1:12344", true)
++                setResult(RESULT_OK)
++                finish()
++            }
++            .setNegativeButton("Cancel") { _, _ -> finish() }
++            .setOnCancelListener { finish() }
++            .show()
++    }
++}

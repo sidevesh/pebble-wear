@@ -1,0 +1,13 @@
+.venv
+.ruff_cache/
+.gradle/
+.kotlin/
+**/build/
+local.properties
+**/__pycache__/
+wearos/app/src/main/jniLibs/
+wearos/app/src/main/assets/guest/
+wearos/app/src/main/assets/system_resources.pbpack
+artifacts/*.apk
+artifacts/*.zip
+artifacts/*.tar.gz

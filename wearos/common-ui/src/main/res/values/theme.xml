@@ -1,0 +1,14 @@
+<resources>
+    <color name="pebble_background">#0C1113</color>
+    <style name="PebbleTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#BBF7D0</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">#0C1113</item>
+        <item name="android:navigationBarColor">#0C1113</item>
+        <item name="android:windowBackground">#0C1113</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

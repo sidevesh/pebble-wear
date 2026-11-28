@@ -1,0 +1,214 @@
+diff --git a/hw/arm/pebble_generic.c b/hw/arm/pebble_generic.c
+index d1eab66..018f78b 100644
+--- a/hw/arm/pebble_generic.c
++++ b/hw/arm/pebble_generic.c
+@@ -115,7 +115,7 @@ static void pbl_generic_init(MachineState *machine)
+ 
+     /* SRAM */
+     memory_region_init_ram(&s->sram, NULL, "pebble.sram",
+-                           cfg->ram_size, &error_fatal);
++                           machine->ram_size, &error_fatal);
+     memory_region_add_subregion(system_memory, PBL_SRAM_BASE, &s->sram);
+ 
+     /* ARMv7M CPU + NVIC */
+@@ -364,6 +364,7 @@ static void pbl_emery_class_init(ObjectClass *oc, const void *data)
+     };
+ 
+     mc->desc = board_cfg_emery.desc;
++    mc->default_ram_size = board_cfg_emery.ram_size;
+     mc->default_cpu_type = board_cfg_emery.cpu_type;
+     mc->valid_cpu_types = valid_cpu_types;
+     pmc->board_cfg = &board_cfg_emery;
+@@ -380,6 +381,7 @@ static void pbl_flint_class_init(ObjectClass *oc, const void *data)
+     };
+ 
+     mc->desc = board_cfg_flint.desc;
++    mc->default_ram_size = board_cfg_flint.ram_size;
+     mc->default_cpu_type = board_cfg_flint.cpu_type;
+     mc->valid_cpu_types = valid_cpu_types;
+     pmc->board_cfg = &board_cfg_flint;
+@@ -396,6 +398,7 @@ static void pbl_gabbro_class_init(ObjectClass *oc, const void *data)
+     };
+ 
+     mc->desc = board_cfg_gabbro.desc;
++    mc->default_ram_size = board_cfg_gabbro.ram_size;
+     mc->default_cpu_type = board_cfg_gabbro.cpu_type;
+     mc->valid_cpu_types = valid_cpu_types;
+     pmc->board_cfg = &board_cfg_gabbro;
+diff --git a/hw/misc/pebble_rtc.c b/hw/misc/pebble_rtc.c
+index 2d0ff62..5ce8347 100644
+--- a/hw/misc/pebble_rtc.c
++++ b/hw/misc/pebble_rtc.c
+@@ -95,6 +95,26 @@ static uint64_t pbl_rtc_read(void *opaque, hwaddr offset, unsigned size)
+     case RTC_CTRL:
+         return s->ctrl;
+ 
++    case 0x1c:
++    case 0x20: {
++        uint64_t ms = qemu_clock_get_ms(QEMU_CLOCK_HOST);
++        return offset == 0x1c ? (uint32_t)ms : ms >> 32;
++    }
++
++    case 0x14:
++    case 0x18: {
++        /* Wear host elapsed time survives process parking and device suspend.
++         * Existing boards never read these extension registers. */
++        struct timespec ts;
++#ifdef __ANDROID__
++        clock_gettime(CLOCK_BOOTTIME, &ts);
++#else
++        clock_gettime(CLOCK_MONOTONIC, &ts);
++#endif
++        uint64_t ms = (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++        return offset == 0x14 ? (uint32_t)ms : ms >> 32;
++    }
++
+     case RTC_TICKS:
+         /* Monotonic millisecond counter (1000Hz ticks) */
+         return (uint32_t)qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+diff --git a/system/main.c b/system/main.c
+index b8f7157..55b18ab 100644
+--- a/system/main.c
++++ b/system/main.c
+@@ -23,6 +23,9 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#ifdef __ANDROID__
++#include <sys/prctl.h>
++#endif
+ #include "qemu-main.h"
+ #include "qemu/main-loop.h"
+ #include "system/replay.h"
+@@ -68,6 +71,14 @@ int (*qemu_main)(void) = os_darwin_cfrunloop_main;
+ 
+ int main(int argc, char **argv)
+ {
++#ifdef __ANDROID__
++    /* The private FirmwareService owns this child, including while SIGSTOPped. */
++    pid_t parent = getppid();
++    if (parent == 1 || prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 ||
++        getppid() != parent) {
++        return EXIT_FAILURE;
++    }
++#endif
+     qemu_init(argc, argv);
+ 
+     /*
+diff --git a/util/oslib-posix.c b/util/oslib-posix.c
+index 4ff577e..e617fca 100644
+--- a/util/oslib-posix.c
++++ b/util/oslib-posix.c
+@@ -977,6 +977,20 @@ void qemu_close_all_open_fd(const int *skip, unsigned int nskip)
+ 
+ int qemu_shm_alloc(size_t size, Error **errp)
+ {
++#ifdef __ANDROID__
++    /* Bionic has memfd_create, but no POSIX shm_open namespace. */
++    int fd = memfd_create("pebble-qemu", MFD_CLOEXEC);
++    if (fd < 0) {
++        error_setg_errno(errp, errno, "failed to create guest shared memory");
++        return -1;
++    }
++    if (ftruncate(fd, size) < 0) {
++        error_setg_errno(errp, errno, "failed to size guest shared memory");
++        close(fd);
++        return -1;
++    }
++    return fd;
++#else
+     g_autoptr(GString) shm_name = g_string_new(NULL);
+     int fd, oflag, cur_sequence;
+     static int sequence;
+@@ -1025,4 +1039,5 @@ int qemu_shm_alloc(size_t size, Error **errp)
+     }
+ 
+     return fd;
++#endif
+ }
+--- a/ui/vnc.c
++++ b/ui/vnc.c
+@@ -2079,6 +2079,13 @@
+         if (vnc_has_feature(vs, VNC_FEATURE_RESIZE_EXT)) {
+             vnc_desktop_resize_ext(vs, 0);
+         }
++#ifdef __ANDROID__
++        /* The private Wear client requests only dirty, host-paced frames.
++         * Schedule a refresh now, outside this parser callback. */
++        if (getenv("PEBBLE_WEAR_FAST_DISPLAY")) {
++            update_displaychangelistener(&vs->vd->dcl, 0);
++        }
++#endif
+     }
+ }
+ 
+@@ -3261,6 +3268,21 @@
+         update_displaychangelistener(&vd->dcl, VNC_REFRESH_INTERVAL_MAX);
+         return;
+     }
++
++#ifdef __ANDROID__
++    if (getenv("PEBBLE_WEAR_FAST_DISPLAY")) {
++        QTAILQ_FOREACH(vs, &vd->clients, next) {
++            if (vs->disconnecting || vs->update != VNC_STATE_UPDATE_NONE) {
++                break;
++            }
++        }
++        if (!vs) {
++            /* Hidden or static Wear screens have no outstanding requests. */
++            update_displaychangelistener(&vd->dcl, VNC_REFRESH_INTERVAL_MAX);
++            return;
++        }
++    }
++#endif
+ 
+     graphic_hw_update(vd->dcl.con);
+ 
+--- a/hw/display/pebble_display.c
++++ b/hw/display/pebble_display.c
+@@ -34,6 +34,7 @@
+ 
+ #include "qemu/osdep.h"
+ #include "qemu/log.h"
++#include "qapi/error.h"
+ #include "qemu/timer.h"
+ #include "hw/irq.h"
+ #include "hw/sysbus.h"
+@@ -88,6 +89,7 @@
+     /* Framebuffer backing store (written by guest, read by display update) */
+     uint8_t *fb;
+     uint32_t fb_size;
++    bool fb_is_ram;
+ 
+     /* Configuration (set via properties before realize) */
+     uint32_t width;
+@@ -455,7 +457,8 @@
+         s->fb_size = s->width * s->height;  /* 8bpp = 1 byte per pixel */
+     }
+ 
+-    s->fb = g_malloc0(s->fb_size);
++    s->fb = s->fb_is_ram ? memory_region_get_ram_ptr(&s->iomem_fb)
++                         : g_malloc0(s->fb_size);
+ 
+     /* Create QemuConsole */
+     s->con = graphic_console_init(dev, 0, &pbl_display_ops, s);
+@@ -478,8 +481,17 @@
+     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem_regs);
+ 
+     /* Region 1: framebuffer (sized to max, actual usage depends on format) */
+-    memory_region_init_io(&s->iomem_fb, obj, &pbl_display_fb_ops, s,
+-                          "pebble-display-fb", 128 * 1024);
++#ifdef __ANDROID__
++    s->fb_is_ram = getenv("PEBBLE_WEAR_FAST_DISPLAY") != NULL;
++#endif
++    if (s->fb_is_ram) {
++        /* Keep control/interrupts as MMIO. Pixel copies can use the TCG RAM fast path. */
++        memory_region_init_ram(&s->iomem_fb, obj, "pebble-display-fb",
++                               128 * 1024, &error_fatal);
++    } else {
++        memory_region_init_io(&s->iomem_fb, obj, &pbl_display_fb_ops, s,
++                              "pebble-display-fb", 128 * 1024);
++    }
+     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem_fb);
+ 
+     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);

@@ -1,0 +1,86 @@
+plugins { id 'com.android.application' }
+
+def nativeDemo = providers.gradleProperty('nativeDemo').map { it.toBoolean() }.orElse(false).get()
+def fullEmulation = !nativeDemo && providers.gradleProperty('fullEmulation').map { it.toBoolean() }.orElse(true).get()
+
+android {
+    buildFeatures { aidl true; buildConfig true }
+    namespace 'org.pebbleos.wear'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'org.pebbleos.wear'
+        minSdk 30
+        targetSdk 36
+        versionCode 15
+        versionName '0.9.5-dev'
+        if (nativeDemo) {
+            applicationIdSuffix '.demo'
+            versionNameSuffix '-native'
+        }
+        manifestPlaceholders.pebbleLabel = nativeDemo ? 'Pebble Demo' : '@string/app_name'
+        buildConfigField 'boolean', 'FULL_EMULATION', fullEmulation.toString()
+        def resourcesFile = file('src/main/assets/system_resources.pbpack')
+        def resourcesSha = resourcesFile.exists() ? java.security.MessageDigest.getInstance('SHA-256').digest(resourcesFile.bytes).encodeHex().toString() : 'missing'
+        resValue 'string', 'firmware_resources_sha256', resourcesSha
+        testInstrumentationRunner project.findProperty('galleryRunner') ?: 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    sourceSets.main {
+        java.srcDirs += ['../common/src/main/java', '../common-ui/src/main/java']
+        jniLibs.srcDirs = ['src/main/jniLibs']
+        assets.srcDirs = ['src/main/assets']
+    }
+    sourceSets.main.res.srcDirs += ['../common-ui/src/main/res']
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = fullEmulation
+            excludes += fullEmulation
+                    ? ['**/libpebbleos.so'] : ['**/libpebbleqemu.so']
+        }
+    }
+}
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'androidx.wear:wear:1.3.0'
+    implementation 'androidx.wear.tiles:tiles:1.4.1'
+    implementation 'androidx.wear.protolayout:protolayout:1.2.1'
+    implementation 'androidx.wear:wear-ongoing:1.0.0'
+    implementation 'androidx.fragment:fragment:1.8.9'
+    implementation 'androidx.work:work-runtime:2.10.1'
+    implementation 'androidx.health:health-services-client:1.1.0'
+    implementation 'com.google.guava:guava:33.4.0-android'
+    implementation 'com.google.android.gms:play-services-wearable:18.2.0'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.work:work-testing:2.10.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}
+
+tasks.register('verifyFirmware') {
+    doLast {
+        if (fullEmulation) {
+            ['armeabi-v7a', 'arm64-v8a'].each { abi ->
+                if (!file("src/main/jniLibs/${abi}/libpebbleqemu.so").isFile())
+                    throw new GradleException("Missing ${abi} full emulator. Run tools/wearos/build_emulator.py.")
+            }
+            ['pebbleos.elf', 'flash.bin', 'keymaps/en-us', 'sha256.json'].each { name ->
+                if (!file("src/main/assets/guest/${name}").isFile())
+                    throw new GradleException('Missing guest assets. Run tools/wearos/build_guest.py.')
+            }
+            return
+        }
+        ['armeabi-v7a', 'arm64-v8a'].each { abi ->
+            if (!file("src/main/jniLibs/${abi}/libpebbleos.so").isFile()) {
+                throw new GradleException("Missing ${abi} runtime. Run python3 tools/wearos/build.py first.")
+            }
+        }
+        if (!file('src/main/assets/system_resources.pbpack').isFile()) {
+            throw new GradleException('Missing firmware resources. Run tools/wearos/build.py first.')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'verifyFirmware' }
