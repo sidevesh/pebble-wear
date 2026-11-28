@@ -1,6 +1,7 @@
 package org.pebbleos.wear;
 
 import android.graphics.Bitmap;
+import java.nio.ByteBuffer;
 
 /** Identical host surface for the native checkpoint and the full ARM guest. */
 abstract class FirmwareEngine implements AutoCloseable {
@@ -30,6 +31,14 @@ abstract class FirmwareEngine implements AutoCloseable {
     abstract void nativeSetActive(boolean active);
     abstract boolean nativeIsParked();
     abstract long nativeCopyFrame(Bitmap bitmap);
+    long copyFrame(Bitmap scratch, ByteBuffer destination, long previous) {
+        long generation = nativeCopyFrame(scratch);
+        if (generation != 0 && generation != previous) {
+            destination.position(0);
+            scratch.copyPixelsToBuffer(destination);
+        }
+        return generation;
+    }
     abstract void nativeKey(int key, boolean down);
     abstract void nativeTouch(boolean down, int x, int y);
     abstract boolean nativeInstall(byte[] pbw);

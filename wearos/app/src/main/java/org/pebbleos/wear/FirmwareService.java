@@ -131,10 +131,11 @@ public final class FirmwareService extends Service implements NativeEngine.Event
         // QEMU already paces frame requests. Only the native engine needs a delivery cap.
         long delay = BuildConfig.FULL_EMULATION ? 0 : nextFrame - SystemClock.elapsedRealtime();
         if (delay > 0) { main.removeCallbacks(publishFrame); main.postDelayed(publishFrame, delay); return; }
-        long copied = engine.nativeCopyFrame(frame);
+        long copied = engine.copyFrame(frame, pixels, generation);
         if (copied == 0) return;
-        pixels.position(0); frame.copyPixelsToBuffer(pixels);
-        generation = copied; outstanding = true; dirty = false;
+        dirty = false;
+        if (copied == generation) return;
+        generation = copied; outstanding = true;
         if (!BuildConfig.FULL_EMULATION) nextFrame = SystemClock.elapsedRealtime() + frameInterval;
         try { events.frame(generation); } catch (RemoteException ignored) {}
     }

@@ -288,6 +288,10 @@ final class QemuEngine extends FirmwareEngine {
     @Override boolean nativeReady() { return ready && !closed; }
     @Override boolean nativeIsParked() { return parked || closed; }
     @Override long nativeCopyFrame(Bitmap bitmap) { return display == null ? 0 : display.copy(bitmap); }
+    @Override long copyFrame(Bitmap scratch, java.nio.ByteBuffer destination, long previous) {
+        if (display instanceof SharedDisplay shared) return shared.copy(destination, previous);
+        return super.copyFrame(scratch, destination, previous);
+    }
     @Override void nativeCapabilities(int flags) { send(1, () -> command(1, QemuRpc.ints(flags))); }
     @Override void nativeSnapshot(int[] battery, long[] values, long[] times, int offset, boolean clock24) {
         if (battery.length != 5 || values.length != 300 || times.length != 300) return;

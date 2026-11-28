@@ -55,6 +55,15 @@ final class SharedDisplay implements GuestDisplay {
         return generation;
     }
 
+    synchronized long copy(ByteBuffer destination, long previous) {
+        if (generation > 0 && generation != previous) {
+            pixels.position(0);
+            destination.position(0);
+            destination.put(pixels);
+        }
+        return generation;
+    }
+
     @Override public void close() {
         // The child and host mappings are reclaimed on firmware process exit.
     }

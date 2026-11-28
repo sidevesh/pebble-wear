@@ -3,6 +3,7 @@ package org.pebbleos.wear;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
@@ -10,7 +11,7 @@ import java.util.Collections;
 import org.junit.Test;
 import static org.junit.Assert.assertTrue;
 
-/** Measures button release to the first changed guest image delivered to Android. */
+/** Measures on-screen button input to changed guest images delivered to Android. */
 public final class MenuLatencyTest {
     @Test public void measureMenuNavigation() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
@@ -31,34 +32,65 @@ public final class MenuLatencyTest {
             SystemClock.sleep(750);
             key(2);
             SystemClock.sleep(1800);
-            ArrayList<Long> samples = new ArrayList<>();
+            ArrayList<Long> fromPress = new ArrayList<>();
+            ArrayList<Long> fromRelease = new ArrayList<>();
+            ArrayList<Integer> frames = new ArrayList<>();
             for (int i = 0; i < 8; i++) {
-                int button = i % 2 == 0 ? 3 : 1;
                 long generation = bridge.copyFrame(frame, -1);
-                int before = signature(frame);
-                RuntimeBridge.INSTANCE.key(button, true);
-                SystemClock.sleep(70);
-                long start = SystemClock.elapsedRealtime();
-                RuntimeBridge.INSTANCE.key(button, false);
-                while (SystemClock.elapsedRealtime() - start < 1800) {
+                int previous = signature(frame);
+                float y = i % 2 == 0 ? .80f : .23f;
+                long pressed = SystemClock.uptimeMillis();
+                tap(activity, instrumentation, MotionEvent.ACTION_DOWN, pressed, y);
+                long released = 0;
+                long first = 0;
+                int changedImages = 0;
+                while (SystemClock.uptimeMillis() - pressed < 450) {
+                    long now = SystemClock.uptimeMillis();
+                    if (released == 0 && now - pressed >= 70) {
+                        released = now;
+                        tap(activity, instrumentation, MotionEvent.ACTION_UP, pressed, y);
+                    }
                     long next = bridge.copyFrame(frame, generation);
-                    if (next != generation && signature(frame) != before) {
-                        samples.add(SystemClock.elapsedRealtime() - start);
-                        break;
+                    if (next != generation) {
+                        int image = signature(frame);
+                        if (image != previous) {
+                            if (first == 0) first = SystemClock.uptimeMillis();
+                            changedImages++;
+                            previous = image;
+                        }
                     }
                     generation = next;
-                    SystemClock.sleep(5);
+                    SystemClock.sleep(4);
                 }
-                SystemClock.sleep(380);
+                if (released == 0) tap(activity, instrumentation, MotionEvent.ACTION_UP, pressed, y);
+                if (first != 0) {
+                    fromPress.add(first - pressed);
+                    if (released != 0) fromRelease.add(first - released);
+                }
+                frames.add(changedImages);
+                SystemClock.sleep(130);
             }
             frame.recycle();
-            Collections.sort(samples);
+            Collections.sort(fromPress);
+            Collections.sort(fromRelease);
             android.util.Log.i("PebbleMenuLatency", (BuildConfig.FULL_EMULATION ? "QEMU" : "native")
-                    + " coldReadyMs=" + readyMs + " responseMs=" + samples + " responded=" + samples.size() + "/8");
-            assertTrue("Menu did not visibly respond in enough trials: " + samples, samples.size() >= 6);
+                    + " coldReadyMs=" + readyMs + " pressMs=" + fromPress + " releaseMs=" + fromRelease
+                    + " changedImages=" + frames + " responded=" + fromPress.size() + "/8");
+            assertTrue("Menu did not visibly respond in enough trials: " + fromPress, fromPress.size() >= 6);
         } finally {
             instrumentation.runOnMainSync(() -> activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
         }
+    }
+
+    private static void tap(MainActivity activity, android.app.Instrumentation instrumentation,
+                            int action, long pressed, float y) {
+        instrumentation.runOnMainSync(() -> {
+            var view = activity.findViewById(android.R.id.content);
+            MotionEvent event = MotionEvent.obtain(pressed, SystemClock.uptimeMillis(), action,
+                    view.getWidth() * .84f, view.getHeight() * y, 0);
+            try { activity.dispatchTouchEvent(event); }
+            finally { event.recycle(); }
+        });
     }
 
     private static void key(int key) {
