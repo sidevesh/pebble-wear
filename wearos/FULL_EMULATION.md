@@ -89,9 +89,20 @@ The Android/QEMU patch is `tools/wearos/qemu/android.patch`.
 ```sh
 .venv/bin/python tools/wearos/build_emulator.py --abi arm64-v8a --cache /private/tmp/pebble-emulation
 .venv/bin/python tools/wearos/build_emulator.py --abi armeabi-v7a --cache /private/tmp/pebble-emulation
-.venv/bin/python tools/wearos/build_guest.py --qemu-source /private/tmp/pebble-emulation/qemu
+.venv/bin/python tools/wearos/build_shared_display.py
 ./wearos/gradlew -p wearos :app:assembleDebug :phone:assembleDebug
 ```
+
+The Android app expects the generated `wearos/app/src/main/assets/guest` directory.
+Generate it in the matching PebbleOS firmware checkout with
+`tools/wearos/build_guest.py --qemu-source /private/tmp/pebble-emulation/qemu`
+and copy the directory to this checkout before building. 0.10.0-dev uses the same
+kernel and flash template as 0.9.5. This repository carries the 0.9.5 guest
+changes in `artifacts/pebble-guest-0.9.5.patch`.
+
+Android reads the guest's raw framebuffer from a private shared mapping by
+default. Use `-PsharedFramebuffer=false` to build with the previous VNC display
+transport for diagnosis. Both transports use the same emulated ARM machine.
 
 The complete guest is the default APK build. `-PfullEmulation=false` selects the
 older native engine for comparisons; it requires the native libraries generated

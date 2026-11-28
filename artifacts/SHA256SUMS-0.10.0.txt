@@ -1,0 +1,5 @@
+71803eef4a90a5c457b33cf2fcfbc71d053cf0d2099d960c04597b3d4f2fd1dd  pebble-wearos-0.10.0-dev.apk
+104cde808f8a07335c67328dfaf6899e57ad5d1a5150a702b625ba4087b89328  pebble-wear-phone-0.10.0-dev.apk
+904ff9d184d14cfdaa675b503f6cb0364b6debf4b6aea03a7c98a4ff7e2f0dca  pebble-wear-setup.html
+6a05fc92b6d29760c8c80491ad8bc28a10733c956ba73471102cdeed4fb680d7  pebble-wear-setup.py
+591f053655ca0998b419cce573426003fdb6e0f0c2baf654e61f01b3e0cdf267  pebble-wear-0.10.0-validation.md

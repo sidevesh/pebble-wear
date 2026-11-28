@@ -109,6 +109,11 @@ class MainActivity : FragmentActivity() {
             "Apps" -> "Apps & watchfaces"; "Health" -> "Health"; "Settings" -> "Settings"; "About" -> "About Pebble Wear"
             "Setup" -> "Set up your watch"; "Computer" -> "Finish on a computer"; else -> "Your Pebble"
         }, 30))
+        status = Ui.text(this, message, 14, Ui.MUTED).apply {
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = if (message.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        }
+        Ui.add(body, status)
         when (page) {
             "Setup" -> setupSteps()
             "Computer" -> computerSetup()
@@ -118,11 +123,6 @@ class MainActivity : FragmentActivity() {
             "About" -> about()
             else -> overview()
         }
-        status = Ui.text(this, message, 14, Ui.MUTED).apply {
-            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
-            visibility = if (message.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-        }
-        Ui.add(body, status)
         if (page == "Setup" || page == "Computer") return
         val nav = LinearLayout(this).apply { setPadding(Ui.dp(context, 12f), Ui.dp(context, 10f), Ui.dp(context, 12f), Ui.dp(context, 10f)); setBackgroundColor(Ui.BG) }
         for (tab in listOf("Overview", "Apps", "Health", "Settings")) {
@@ -193,15 +193,16 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun computerSetup() {
-        copy("The Pebble app needs a one-time setup from a computer. Connect this phone by USB, then follow Pebble’s setup guide. Keep Pebble Wear open on your phone and leave the phone connection on.")
-        action("Read Pebble’s setup guide", true) { openLink(pebbleSetupGuide) }
-        action("I’ve added the watch", false, ::finishRegistration)
+        copy("The Pebble app needs a one-time setup from a computer. Connect this phone by USB and leave the phone connection on.")
+        row("Use the setup helper", "Open the guide in your Pebble Wear download and follow Add the watch to the official Pebble app.")
+        action("I’ve added the watch", true, ::finishRegistration)
         action("Copy setup command") {
             val command = "adb shell am broadcast -a coredevices.coreapp.ADD_QEMU_WATCH -n coredevices.coreapp/coredevices.coreapp.debug.QemuSetupReceiver --es host 127.0.0.1 --ei port 12344"
             getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Pebble setup", command))
             report("Setup command copied.")
         }
+        action("About this step") { openLink(pebbleSetupGuide) }
         action("Back to setup") { navigate("Setup") }
     }
     private fun apps() {

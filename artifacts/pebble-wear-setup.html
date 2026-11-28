@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Set up Pebble Wear</title>
+  <style>
+    :root{color-scheme:light dark;--page:#f4f6f8;--card:#fff;--ink:#17202b;--muted:#4e5b6a;--link:#1256ac;--line:#dce3eb;--accent:#e7f0ff}
+    @media(prefers-color-scheme:dark){:root{--page:#10151c;--card:#1a222d;--ink:#f3f6fb;--muted:#b6c4d3;--link:#a8ceff;--line:#354155;--accent:#232f42}}
+    *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.56 system-ui,sans-serif}
+    main{max-width:56rem;margin:auto;padding:clamp(1rem,5vw,3.5rem)}header{padding:2rem 0 1.5rem}
+    h1,h2,h3,p{margin:0}h1{font-size:clamp(2.55rem,8vw,4.6rem);line-height:1.02;letter-spacing:-.065em}
+    h2{font-size:1.5rem;letter-spacing:-.025em}h3{font-size:1.08rem}p,ul{margin-top:.55rem}
+    .intro{font-size:1.12rem;max-width:35rem}.intro,p,li{color:var(--muted)}
+    a{color:var(--link);text-underline-offset:.19em}a:focus-visible,summary:focus-visible{outline:3px solid var(--link);outline-offset:5px;border-radius:4px}
+    nav{display:flex;flex-wrap:wrap;gap:.65rem;margin-top:1.25rem}.button{display:inline-block;padding:.63rem 1rem;border-radius:999px;background:var(--accent);text-decoration:none;font-weight:650}
+    section{margin-top:1rem;padding:clamp(1rem,4vw,1.75rem);border:1px solid var(--line);border-radius:1.35rem;background:var(--card)}
+    .steps{list-style:none;padding:0;margin:0;counter-reset:step}.steps>li{position:relative;padding:1rem 0 1rem 2.7rem}
+    .steps>li+li{border-top:1px solid var(--line)}.steps>li::before{counter-increment:step;content:counter(step);position:absolute;top:1.05rem;left:0;width:1.8rem;height:1.8rem;text-align:center;line-height:1.8rem;border-radius:50%;background:var(--accent);color:var(--link);font-weight:750}
+    .steps strong,h3{color:var(--ink)}summary{cursor:pointer;font-weight:650;margin-top:.85rem}pre{font-size:.87rem;overflow:auto;background:var(--page);border:1px solid var(--line);border-radius:.6rem;padding:.65rem;white-space:pre-wrap;overflow-wrap:anywhere}
+    footer{padding:1.35rem 0 1rem;font-size:.88rem}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pebble on your<br>Wear OS watch.</h1>
+    <p class="intro">Open Pebble on the watch to start. Connect your Android phone when you’re ready to add notifications, apps and watchfaces.</p>
+    <nav aria-label="Downloads">
+      <a class="button" href="#setup">Set up Pebble</a>
+      <a class="button" href="#computer">Computer setup</a>
+    </nav>
+  </header>
+  <section aria-labelledby="setup">
+    <h2 id="setup">Set up Pebble</h2>
+    <ol class="steps">
+      <li>
+        <h3>Install Pebble Wear</h3>
+        <p>This development build is installed from the setup bundle. Use the watch app on your Wear OS watch and the companion on your Android phone. See <a href="#computer">computer setup</a> for installation.</p>
+      </li>
+      <li>
+        <h3>Try it on your watch</h3>
+        <p>Open <strong>Pebble Wear</strong> and tap <strong>Open Pebble</strong>. Use the three buttons on the right to move and select, and the left button to go back. Touch and hold near the top edge for controls. You can stop here if you only want Pebble on your watch.</p>
+      </li>
+      <li>
+        <h3>Find your watch</h3>
+        <p>Pair your watch using the app it came with. On the watch, open <strong>Pebble Wear → Connect phone</strong> and turn on the phone connection. Then open <strong>Pebble Wear → Set up my watch</strong> on your phone, find your watch and turn on the phone connection there too.</p>
+      </li>
+      <li>
+        <h3>Add it to the Pebble app</h3>
+        <p>Install the <a href="https://repebble.com/app">official Pebble app</a>. In Pebble Wear, choose <strong>Add watch to Pebble</strong>. Follow the computer step when prompted. Open <strong>Devices</strong> in Pebble to see the watch. The first connection can take about a minute.</p>
+      </li>
+      <li>
+        <h3>Make it yours</h3>
+        <p>Browse apps and watchfaces in Pebble. In Pebble Wear, <strong>Health</strong> lets you optionally share measurements from a provider you already use. On the watch, <strong>Battery &amp; behavior</strong> controls smoothness and whether Pebble app timers stay active with the screen off.</p>
+      </li>
+    </ol>
+  </section>
+  <section aria-labelledby="computer">
+    <h2 id="computer">Computer setup</h2>
+    <p>Unzip the bundle. Install <a href="https://developer.android.com/tools/releases/platform-tools">Android Platform Tools</a> and put its <strong>platform-tools</strong> folder beside the setup helper. The helper runs with Python 3.</p>
+    <details>
+      <summary>Install the watch and phone apps</summary>
+      <p>Follow <a href="https://developer.android.com/training/wearables/get-started/creating#prepare-watch">Android’s watch connection instructions</a>. Connect your Android phone by USB, enable USB debugging and approve the prompt. In a terminal opened in the unzipped folder, run the commands for the devices you want to use.</p>
+      <pre>python3 pebble-wear-setup.py watch
+python3 pebble-wear-setup.py phone</pre>
+      <p>On Windows, try <code>py</code> in place of <code>python3</code>. If you already installed a matching build, the helper updates the app in place.</p>
+    </details>
+    <details>
+      <summary>Add the watch to the official Pebble app</summary>
+      <p>Keep your phone connected by USB. Finish finding the watch in Pebble Wear and turn on both phone connections. Then run:</p>
+      <pre>python3 pebble-wear-setup.py connect</pre>
+      <p>Check <strong>Devices</strong> in Pebble. You can disconnect the computer and turn off debugging when you finish. The stock Pebble app requires this one-time step. <a href="https://developer.repebble.com/guides/tools-and-resources/testing-with-the-mobile-app/#android">Pebble’s setup documentation</a></p>
+    </details>
+    <p><a href="pebble-wearos-0.10.0-dev.apk" download>Watch APK</a> · <a href="pebble-wear-phone-0.10.0-dev.apk" download>Phone APK</a> · <a href="pebble-wear-setup.py" download>Setup helper</a></p>
+  </section>
+  <section aria-labelledby="help">
+    <h2 id="help">If something gets stuck</h2>
+    <p><strong>Watch missing?</strong> Keep it awake and nearby, verify Wear OS pairing, and check <strong>Connect phone</strong> on the watch. Open Pebble once on the watch, then try again on the phone.</p>
+    <p><strong>Pebble closed?</strong> Reopen it from the watch’s app list. When Wear OS leaves the app, it shows its system watchface. While the app is in ambient mode, Pebble can show a dim snapshot.</p>
+    <p><strong>Battery running down?</strong> In <strong>Battery &amp; behavior</strong>, choose Balanced or Battery saver. Turn off <strong>Keep running with screen off</strong> to let the guest sleep. In-app timers can wait until you return.</p>
+  </section>
+  <footer>Pebble Wear 0.10.0-dev · Android phone and Wear OS watch</footer>
+</main>
+</body>
+</html>
