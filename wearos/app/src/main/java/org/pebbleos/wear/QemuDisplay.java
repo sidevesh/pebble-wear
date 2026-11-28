@@ -6,7 +6,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 
 /** Bounded RFB client: raw rectangles only, with host-paced update requests. */
-final class QemuDisplay implements Closeable {
+final class QemuDisplay implements GuestDisplay {
     private final LocalSocket socket;
     private final DataInputStream input;
     private final DataOutputStream output;
@@ -62,8 +62,8 @@ final class QemuDisplay implements Closeable {
         if (width <= 0 || height <= 0 || width > 1024 || height > 1024)
             throw new IOException("Invalid guest display size: " + width + "x" + height);
     }
-    void update(boolean incremental) throws IOException {
-        output.writeByte(3); output.writeByte(incremental ? 1 : 0);
+    @Override public boolean update() throws IOException {
+        output.writeByte(3); output.writeByte(0);
         output.writeShort(0); output.writeShort(0);
         output.writeShort(Math.min(width, 260)); output.writeShort(Math.min(height, 260)); output.flush();
         // The server may wait for a change on incremental requests. The engine
@@ -110,8 +110,9 @@ final class QemuDisplay implements Closeable {
                 generation++;
             }
         }
+        return true;
     }
-    long copy(Bitmap bitmap) {
+    @Override public long copy(Bitmap bitmap) {
         synchronized (frameLock) {
             if (generation > 0) bitmap.setPixels(pixels, 0, 260, 0, 0, 260, 260);
             return generation;

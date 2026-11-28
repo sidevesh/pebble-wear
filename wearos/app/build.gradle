@@ -3,6 +3,8 @@ plugins { id 'com.android.application' }
 def nativeDemo = providers.gradleProperty('nativeDemo').map { it.toBoolean() }.orElse(false).get()
 def fullEmulation = !nativeDemo && providers.gradleProperty('fullEmulation').map { it.toBoolean() }.orElse(true).get()
 
+def sharedFramebuffer = fullEmulation && providers.gradleProperty('sharedFramebuffer').map { it.toBoolean() }.orElse(true).get()
+
 android {
     buildFeatures { aidl true; buildConfig true }
     namespace 'org.pebbleos.wear'
@@ -12,14 +14,15 @@ android {
         applicationId 'org.pebbleos.wear'
         minSdk 30
         targetSdk 36
-        versionCode 15
-        versionName '0.9.5-dev'
+        versionCode 16
+        versionName '0.10.0-dev'
         if (nativeDemo) {
             applicationIdSuffix '.demo'
             versionNameSuffix '-native'
         }
         manifestPlaceholders.pebbleLabel = nativeDemo ? 'Pebble Demo' : '@string/app_name'
         buildConfigField 'boolean', 'FULL_EMULATION', fullEmulation.toString()
+        buildConfigField 'boolean', 'SHARED_FRAMEBUFFER', sharedFramebuffer.toString()
         def resourcesFile = file('src/main/assets/system_resources.pbpack')
         def resourcesSha = resourcesFile.exists() ? java.security.MessageDigest.getInstance('SHA-256').digest(resourcesFile.bytes).encodeHex().toString() : 'missing'
         resValue 'string', 'firmware_resources_sha256', resourcesSha
@@ -39,7 +42,7 @@ android {
         jniLibs {
             useLegacyPackaging = fullEmulation
             excludes += fullEmulation
-                    ? ['**/libpebbleos.so'] : ['**/libpebbleqemu.so']
+                    ? ['**/libpebbleos.so'] : ['**/libpebbleqemu.so', '**/libpebbleframe.so']
         }
     }
 }
@@ -64,6 +67,8 @@ tasks.register('verifyFirmware') {
     doLast {
         if (fullEmulation) {
             ['armeabi-v7a', 'arm64-v8a'].each { abi ->
+                if (sharedFramebuffer && !file("src/main/jniLibs/${abi}/libpebbleframe.so").isFile())
+                    throw new GradleException("Missing ${abi} frame reader. Run tools/wearos/build_shared_display.py.")
                 if (!file("src/main/jniLibs/${abi}/libpebbleqemu.so").isFile())
                     throw new GradleException("Missing ${abi} full emulator. Run tools/wearos/build_emulator.py.")
             }

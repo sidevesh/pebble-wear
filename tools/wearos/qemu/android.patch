@@ -174,25 +174,100 @@ index 4ff577e..e617fca 100644
  #include "qemu/timer.h"
  #include "hw/irq.h"
  #include "hw/sysbus.h"
-@@ -88,6 +89,7 @@
+@@ -77,6 +78,15 @@
+  * readability in ambient light. */
+ #define PBL_DISPLAY_AMBIENT_FLOOR 100
+ 
++/* Private mapping shared with the Wear host. Keep in sync with SharedDisplay. */
++typedef struct PebbleWearFrame {
++    uint32_t sequence;
++    uint32_t brightness;
++    uint32_t rgb;
++    int32_t shake;
++    uint8_t pixels[];
++} PebbleWearFrame;
++
+ struct PblDisplay {
+     SysBusDevice parent_obj;
+ 
+@@ -88,6 +98,8 @@
      /* Framebuffer backing store (written by guest, read by display update) */
      uint8_t *fb;
      uint32_t fb_size;
 +    bool fb_is_ram;
++    PebbleWearFrame *wear_frame;
  
      /* Configuration (set via properties before realize) */
      uint32_t width;
-@@ -455,7 +457,8 @@
+@@ -109,6 +121,24 @@
+     int vibe_frame;
+     QEMUTimer *vibe_timer;
+ };
++
++static void pbl_display_publish_wear(PblDisplay *s)
++{
++    PebbleWearFrame *frame = s->wear_frame;
++    if (!frame) {
++        return;
++    }
++
++    uint32_t sequence = qatomic_read(&frame->sequence);
++    qatomic_set(&frame->sequence, sequence + 1);
++    smp_wmb();
++    frame->brightness = s->brightness;
++    frame->rgb = (s->bl_r << 16) | (s->bl_g << 8) | s->bl_b;
++    static const int shake_pattern[] = { -1, 1, 0, -1, 1, 0 };
++    frame->shake = s->vibrating ? shake_pattern[s->vibe_frame % 6] : 0;
++    memcpy(frame->pixels, s->fb, s->fb_size);
++    qatomic_store_release(&frame->sequence, sequence + 2);
++}
+ 
+ static void pbl_display_update_irq(PblDisplay *s)
+ {
+@@ -322,6 +352,7 @@
+         if (value & CTRL_UPDATE) {
+             /* Update request: trigger redraw and signal completion */
+             s->redraw = true;
++            pbl_display_publish_wear(s);
+             s->intstat |= INT_UPDATE_DONE;
+             pbl_display_update_irq(s);
+         }
+@@ -455,7 +486,33 @@
          s->fb_size = s->width * s->height;  /* 8bpp = 1 byte per pixel */
      }
  
 -    s->fb = g_malloc0(s->fb_size);
 +    s->fb = s->fb_is_ram ? memory_region_get_ram_ptr(&s->iomem_fb)
 +                         : g_malloc0(s->fb_size);
++
++#ifdef __ANDROID__
++    const char *path = getenv("PEBBLE_WEAR_SHARED_FRAME");
++    if (path) {
++        int fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
++        struct stat statbuf;
++        size_t length = sizeof(PebbleWearFrame) + s->fb_size;
++        if (fd < 0 || fstat(fd, &statbuf) < 0 || !S_ISREG(statbuf.st_mode) ||
++            statbuf.st_size != length || s->width != 260 || s->height != 260 ||
++            s->format != FMT_8BPP) {
++            if (fd >= 0) {
++                close(fd);
++            }
++            error_setg(errp, "Invalid private Pebble display mapping");
++            return;
++        }
++        void *mapping = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++        close(fd);
++        if (mapping == MAP_FAILED) {
++            error_setg_errno(errp, errno, "Cannot map the private Pebble display");
++            return;
++        }
++        s->wear_frame = mapping;
++    }
++#endif
  
      /* Create QemuConsole */
      s->con = graphic_console_init(dev, 0, &pbl_display_ops, s);
-@@ -478,8 +481,17 @@
+@@ -478,8 +535,17 @@
      sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem_regs);
  
      /* Region 1: framebuffer (sized to max, actual usage depends on format) */
@@ -212,3 +287,11 @@ index 4ff577e..e617fca 100644
      sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem_fb);
  
      sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
+@@ -500,6 +566,7 @@
+ 
+     if (s->fb) {
+         memset(s->fb, 0, s->fb_size);
++        pbl_display_publish_wear(s);
+     }
+ }
+ 

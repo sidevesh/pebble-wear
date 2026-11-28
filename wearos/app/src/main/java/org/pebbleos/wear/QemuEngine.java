@@ -27,7 +27,7 @@ final class QemuEngine extends FirmwareEngine {
     private java.lang.Process child;
     private QemuMonitor monitor;
     private QemuRpc rpc;
-    private QemuDisplay display;
+    private GuestDisplay display;
     private volatile boolean ready, parked, closed, desiredActive = true, wanted;
     private volatile boolean bootDrawn;
     private int pid;
@@ -134,18 +134,27 @@ final class QemuEngine extends FirmwareEngine {
             File qmp = new File(directory, "qmp"), host = new File(directory, "host"),
                  screen = new File(directory, "screen"), console = new File(directory, "console"),
                  pidfile = new File(directory, "pid");
-            for (File stale : new File[]{qmp, host, screen, console, pidfile})
+            File sharedFrame = new File(directory, "framebuffer");
+            for (File stale : new File[]{qmp, host, screen, console, pidfile, sharedFrame})
                 if (stale.exists() && !stale.delete()) throw new IOException("Cannot clear stale guest socket");
-            ProcessBuilder builder = new ProcessBuilder(executable.getAbsolutePath(),
+            List<String> arguments = new ArrayList<>(List.of(executable.getAbsolutePath(),
                     "-L", directory.getAbsolutePath(),
                     "-machine", "pebble-gabbro", "-m", "16M", "-accel", "tcg,thread=single,tb-size=8",
                     "-kernel", kernel.getAbsolutePath(), "-drive", "if=mtd,format=raw,file=" + flash,
-                    "-display", "none", "-vnc", "unix:" + screen,
+                    "-display", "none",
                     "-monitor", "none", "-qmp", "unix:" + qmp + ",server=on,wait=off",
                     "-serial", "null", "-serial", "tcp:127.0.0.1:12344,server=on,wait=off",
                     "-serial", "unix:" + console + ",server=on,wait=off",
                     "-serial", "unix:" + host + ",server=on,wait=off",
-                    "-rtc", "base=utc", "-pidfile", pidfile.getAbsolutePath(), "-S", "-no-reboot");
+                    "-rtc", "base=utc", "-pidfile", pidfile.getAbsolutePath(), "-S", "-no-reboot"));
+            if (!BuildConfig.SHARED_FRAMEBUFFER) {
+                arguments.addAll(List.of("-vnc", "unix:" + screen));
+            }
+            ProcessBuilder builder = new ProcessBuilder(arguments);
+            if (BuildConfig.SHARED_FRAMEBUFFER) {
+                display = new SharedDisplay(sharedFrame);
+                builder.environment().put("PEBBLE_WEAR_SHARED_FRAME", sharedFrame.getAbsolutePath());
+            }
             builder.directory(directory).redirectErrorStream(true);
             builder.environment().put("PEBBLE_WEAR_FAST_DISPLAY", "1");
             child = builder.start();
@@ -185,10 +194,13 @@ final class QemuEngine extends FirmwareEngine {
             LocalSocket logging = QemuMonitor.connect(console, child);
             logging.setSoTimeout(0);
             log(logging.getInputStream(), "");
-            display = new QemuDisplay(screen, child);
+            if (!BuildConfig.SHARED_FRAMEBUFFER) display = new QemuDisplay(screen, child);
             Thread frames = new Thread(this::frames, "Pebble-guest-display");
             frames.setDaemon(true); frames.start();
             monitor.execute("cont", null);
+            if (BuildConfig.SHARED_FRAMEBUFFER && !sharedFrame.delete()) {
+                Log.w("PebbleFirmware", "Could not unlink the private display mapping");
+            }
             Thread watcher = new Thread(() -> {
                 try { int code = child.waitFor(); if (!closed) fail(new IOException("ARM guest exited (" + code + ")")); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); }
@@ -230,7 +242,14 @@ final class QemuEngine extends FirmwareEngine {
                 }
                 if (closed) return;
                 int fence = frameFence.getAndSet(0);
-                display.update(false); events.frame();
+                if (!display.update()) {
+                    if (fence != 0) frameFence.compareAndSet(0, fence);
+                    synchronized (displayGate) {
+                        displayDirty = true;
+                    }
+                    continue;
+                }
+                events.frame();
                 if (fence != 0) events.request(29, fence);
             }
         } catch (Exception e) { fail(e); }
