@@ -55,7 +55,9 @@ jobs:
         if: steps.qemu.outputs.cache-hit != 'true' || steps.guest.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libclang-dev gettext libncurses-dev libfreetype6-dev
+          sudo apt-get install -y --no-install-recommends \
+            bison flex gperf gettext libclang-dev libfreetype6-dev libglib2.0-dev \
+            libgtk-3-dev libncurses-dev librsvg2-bin libsdl2-dev pkg-config
           mkdir -p "$PEBBLE_BUILD"
           python3 -m venv .venv
           .venv/bin/python -m pip install meson ninja
