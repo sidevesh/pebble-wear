@@ -17,7 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--firmware-source", required=True, type=Path)
-    parser.add_argument("--qemu-source", required=True, type=Path)
+    keymap_input = parser.add_mutually_exclusive_group(required=True)
+    keymap_input.add_argument("--qemu-source", type=Path)
+    keymap_input.add_argument("--keymap", type=Path)
     parser.add_argument("--sdk-root", type=Path, default=os.environ.get("PEBBLEOS_SDK_ROOT"))
     parser.add_argument("--output", type=Path, default=ROOT / "wearos/app/src/main/assets/guest")
     parser.add_argument("--jobs", type=int, default=4)
@@ -26,7 +28,7 @@ def main():
     firmware = args.firmware_source.resolve()
     sdk = (args.sdk_root or firmware / ".toolchains/sdk").resolve()
     strip = sdk / "arm-none-eabi/bin/arm-none-eabi-strip"
-    keymap = args.qemu_source.resolve() / "pc-bios/keymaps/en-us"
+    keymap = (args.keymap or args.qemu_source / "pc-bios/keymaps/en-us").resolve()
     env = os.environ.copy()
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
     ninja = shutil.which("ninja", path=env["PATH"])
@@ -35,7 +37,7 @@ def main():
     if not strip.is_file():
         parser.error("set PEBBLEOS_SDK_ROOT or --sdk-root to the installed PebbleOS SDK")
     if not keymap.is_file():
-        parser.error("--qemu-source must point to the QEMU source checkout")
+        parser.error("provide the QEMU source checkout or an existing en-us keymap")
     if ninja is None:
         parser.error("ninja is required")
 

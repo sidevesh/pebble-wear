@@ -37,18 +37,16 @@ jobs:
           bash tools/wearos/setup_ci_android.sh 'platforms;android-36' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;28.2.13676358'
           echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
-      - name: Cache QEMU binaries and keymap
+      - name: Restore QEMU binaries
         id: qemu
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: |
-            wearos/app/src/main/jniLibs/*/libpebbleqemu.so
-            /tmp/pebble-wear-build/emulator/qemu/pc-bios/keymaps/en-us
+          path: wearos/app/src/main/jniLibs/*/libpebbleqemu.so
           key: qemu-ubuntu24-ndk28-v1-${{ hashFiles('tools/wearos/build_emulator.py', 'tools/wearos/emulation-sources.json', 'tools/wearos/qemu/android.patch') }}
 
-      - name: Cache guest firmware assets
+      - name: Restore guest firmware assets
         id: guest
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: wearos/app/src/main/assets/guest
           key: guest-ubuntu24-sdk0111-v1-${{ hashFiles('firmware/pebbleos.patch', 'tools/wearos/build_guest.py', 'tools/wearos/prepare_firmware.sh', 'tools/wearos/emulation-sources.json') }}
@@ -62,12 +60,6 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install meson ninja
 
-      - name: Build QEMU for both watch architectures
-        if: steps.qemu.outputs.cache-hit != 'true'
-        run: |
-          .venv/bin/python tools/wearos/build_emulator.py --abi arm64-v8a --cache "$PEBBLE_BUILD/emulator"
-          .venv/bin/python tools/wearos/build_emulator.py --abi armeabi-v7a --cache "$PEBBLE_BUILD/emulator"
-
       - name: Build the PebbleOS guest
         if: steps.guest.outputs.cache-hit != 'true'
         run: |
@@ -77,14 +69,45 @@ jobs:
             --output "$PEBBLE_BUILD/$sdk_archive"
           echo "27e605f9a4801866f04a35f7d29a71a3e7ee1ff82e18ac12837b991f69137e45  $PEBBLE_BUILD/$sdk_archive" | sha256sum --check
           mkdir -p "$PEBBLE_BUILD/sdk"
-          tar -xzf "$PEBBLE_BUILD/$sdk_archive" -C "$PEBBLE_BUILD/sdk" --strip-components=1
+          tar -xzf "$PEBBLE_BUILD/$sdk_archive" -C "$PEBBLE_BUILD/sdk"
+          sdk_strip=$(find "$PEBBLE_BUILD/sdk" -path '*/arm-none-eabi/bin/arm-none-eabi-strip' -print -quit)
+          if [[ ! -f "$sdk_strip" ]]; then
+            echo 'The PebbleOS SDK archive is missing the ARM toolchain.' >&2
+            exit 1
+          fi
+          sdk_root=${sdk_strip%/arm-none-eabi/bin/arm-none-eabi-strip}
+          qemu_revision=$(jq -r .qemu.revision tools/wearos/emulation-sources.json)
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://raw.githubusercontent.com/coredevices/qemu/$qemu_revision/pc-bios/keymaps/en-us" \
+            --output "$PEBBLE_BUILD/en-us"
+          echo "52cf4c523e686078699ed58761c7e1443080305237a5f67a3716832570c5c8e5  $PEBBLE_BUILD/en-us" | sha256sum --check
           bash tools/wearos/prepare_firmware.sh "$PEBBLE_BUILD/firmware"
           python="$PWD/.venv/bin/python"
           (cd "$PEBBLE_BUILD/firmware" && "$python" -m pip install -r requirements.txt)
           "$python" tools/wearos/build_guest.py \
             --firmware-source "$PEBBLE_BUILD/firmware" \
-            --qemu-source "$PEBBLE_BUILD/emulator/qemu" \
-            --sdk-root "$PEBBLE_BUILD/sdk"
+            --keymap "$PEBBLE_BUILD/en-us" \
+            --sdk-root "$sdk_root"
+
+      - name: Save guest firmware assets
+        if: steps.guest.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: wearos/app/src/main/assets/guest
+          key: ${{ steps.guest.outputs.cache-primary-key }}
+
+      - name: Build QEMU for both watch architectures
+        if: steps.qemu.outputs.cache-hit != 'true'
+        run: |
+          .venv/bin/python tools/wearos/build_emulator.py --abi arm64-v8a --cache "$PEBBLE_BUILD/emulator"
+          .venv/bin/python tools/wearos/build_emulator.py --abi armeabi-v7a --cache "$PEBBLE_BUILD/emulator"
+
+      - name: Save QEMU binaries
+        if: steps.qemu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: wearos/app/src/main/jniLibs/*/libpebbleqemu.so
+          key: ${{ steps.qemu.outputs.cache-primary-key }}
 
       - name: Build the Android framebuffer bridge
         run: python3 tools/wearos/build_shared_display.py
