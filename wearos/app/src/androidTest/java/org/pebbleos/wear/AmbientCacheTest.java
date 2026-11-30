@@ -14,7 +14,7 @@ public final class AmbientCacheTest {
         byte[] original=file.exists() ? java.nio.file.Files.readAllBytes(file.toPath()):null;
         try {
             Bitmap image=Bitmap.createBitmap(260,260,Bitmap.Config.ARGB_8888);image.eraseColor(Color.BLUE);
-            new AmbientFrameStore(context).save(image,System.currentTimeMillis());
+            new AmbientFrameStore(context).save(image);
             Bitmap restored=new AmbientFrameStore(context).load();assertNotNull(restored);assertEquals(Color.BLUE,restored.getPixel(50,50));restored.recycle();
             java.nio.file.Files.write(file.toPath(),new byte[]{1,2,3});assertNull(new AmbientFrameStore(context).load());
         }finally{if(original==null)file.delete();else java.nio.file.Files.write(file.toPath(),original);}

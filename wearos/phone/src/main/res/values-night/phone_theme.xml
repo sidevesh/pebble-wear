@@ -1,0 +1,12 @@
+<resources>
+    <style name="PebblePhoneTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/pebble_forest</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/pebble_paper</item>
+        <item name="android:navigationBarColor">@color/pebble_paper</item>
+        <item name="android:windowBackground">@color/pebble_paper</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

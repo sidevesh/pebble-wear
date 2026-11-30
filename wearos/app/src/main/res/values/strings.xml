@@ -1,4 +1,11 @@
 <resources>
     <string name="app_name">Pebble Wear</string>
-    <string name="start_failed">Pebble could not start. Reopen the app to retry.</string>
+    <string name="start_failed">Pebble could not start. Tap for recovery.</string>
+    <string name="shortcut_title">Pebble shortcuts</string>
+    <string name="shortcuts_home">Crown or bezel to scroll\nPress Back to go back\nHold Back to select\nSwipe up from the bottom\nfor all apps</string>
+    <string name="shortcuts_app">Crown or bezel to scroll\nTap the center button to select\nSwipe up from the bottom\nfor all apps</string>
+    <string name="shortcuts_hide">Don’t show again</string>
+    <string name="wear_apps">All apps</string>
+    <string name="wear_apps_empty">No apps to open.</string>
+    <string name="wear_app_unavailable">This app couldn’t be opened.</string>
 </resources>

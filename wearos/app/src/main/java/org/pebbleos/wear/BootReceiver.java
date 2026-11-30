@@ -13,7 +13,7 @@ public final class BootReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
         AlarmBridge.restore(context);
         RuntimeService.advertise(context,RuntimeService.enabled(context));
-        if (RuntimeService.enabled(context)) context.startForegroundService(new Intent(context, RuntimeService.class));
+        RuntimeService.startIfEnabled(context);
         PendingResult result = goAsync();
         HostServices.register(context, result::finish);
     }

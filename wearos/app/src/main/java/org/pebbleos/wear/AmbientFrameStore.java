@@ -6,10 +6,10 @@ import android.graphics.BitmapFactory;
 import android.util.AtomicFile;
 import java.io.*;
 
-/** Called only on the bridge IO executor. Never writes per interactive frame. */
+/** The bridge reserves each save on its main thread and encodes on its IO executor. */
 final class AmbientFrameStore {
     private final AtomicFile file;
-    private long savedAt;
+    private long nextSave;
     AmbientFrameStore(Context context) { file=new AtomicFile(new File(context.getFilesDir(),"ambient-frame.png")); }
     Bitmap load() {
         try(InputStream input=file.openRead()) {
@@ -23,11 +23,15 @@ final class AmbientFrameStore {
             return BitmapFactory.decodeByteArray(bytes,0,bytes.length);
         } catch(IOException ignored) { return null; }
     }
-    void save(Bitmap image,long now) {
+    boolean reserveSave(long elapsed) {
+        if (elapsed < nextSave) return false;
+        nextSave = elapsed + 300_000;
+        return true;
+    }
+    void save(Bitmap image) {
         try {
-            if(now-savedAt<300000 && now>=savedAt)return;
             FileOutputStream output=null;
-            try { output=file.startWrite();if(!image.compress(Bitmap.CompressFormat.PNG,100,output))throw new IOException("PNG failed");file.finishWrite(output);savedAt=now; }
+            try { output=file.startWrite();if(!image.compress(Bitmap.CompressFormat.PNG,100,output))throw new IOException("PNG failed");file.finishWrite(output); }
             catch(IOException error) { if(output!=null)file.failWrite(output); }
         } finally { image.recycle(); }
     }

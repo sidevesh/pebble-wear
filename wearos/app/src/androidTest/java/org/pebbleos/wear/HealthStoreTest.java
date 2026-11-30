@@ -20,11 +20,13 @@ public final class HealthStoreTest {
             for (int i = 0; i < 30; i++) days.add(LocalDate.now().minusDays(i).toString());
             long[] values = new long[300], observed = new long[300];
             java.util.Arrays.fill(values, -1); java.util.Arrays.fill(observed, Instant.now().getEpochSecond());
-            values[4] = 28800; values[2] = 123;
+            values[0] = 400; values[4] = 28800; values[2] = 123;
+            values[HealthStore.METRICS] = 200;
             store.replacePhone("provider.one", days, values, observed);
             store.replacePhone("provider.one", days, values, observed);
             assertEquals(28800, store.snapshot()[0][4]);
-            assertEquals(321, store.snapshot()[0][0]);
+            assertEquals("Wear steps take priority over the same day's imported total", 321, store.snapshot()[0][0]);
+            assertEquals("Imported total fills days without Wear steps", 200, store.snapshot()[0][HealthStore.METRICS]);
             values[4] = 27000; store.replacePhone("provider.one", days, values, observed);
             assertEquals(27000, store.snapshot()[0][4]);
             java.util.Arrays.fill(values, -1); store.replacePhone("provider.two", days, values, observed);

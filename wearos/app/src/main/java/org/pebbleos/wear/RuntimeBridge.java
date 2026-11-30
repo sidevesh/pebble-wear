@@ -44,6 +44,13 @@ final class RuntimeBridge {
     private int offset;
     private boolean clock24;
     private long leaseUntil, installUntil, bootUntil;
+    private EventLease idleWatchfaceLease;
+    private Runnable idleWatchfaceFinished;
+    private int idleWatchfaceToken;
+    private long idleWatchfaceStarted, lastIdleWatchfaceMs;
+    private int idleWatchfaceCompleted, idleWatchfaceTimeouts;
+    private long warmResumeStarted = -1, lastWarmResumeMs;
+    private final Runnable timeoutIdleWatchface = () -> finishIdleWatchface(false, true);
     private EventLease ambientLease;
     private int ambientToken;
     private long ambientStarted, ambientBaseline, ambientCompleted, ambientCaptures, lastAmbientMs;
@@ -56,23 +63,33 @@ final class RuntimeBridge {
         if(ambientLease==null)return;
         lastAmbientMs=SystemClock.elapsedRealtime()-ambientStarted;
         if(completed) {
-            ambientCompleted++;Bitmap image;
-            synchronized(frameLock) {image=cached.copy(Bitmap.Config.ARGB_8888,false);}
-            if(ambientStore!=null)io.execute(()->ambientStore.save(image,System.currentTimeMillis()));else image.recycle();
+            ambientCompleted++;
+            long now = SystemClock.elapsedRealtime();
+            if (ambientStore.reserveSave(now)) {
+                Bitmap image;
+                synchronized (frameLock) { image = cached.copy(Bitmap.Config.ARGB_8888, false); }
+                io.execute(() -> ambientStore.save(image));
+            }
         }
         EventLease previous=ambientLease;ambientLease=null;previous.close();updateFrames();
     }
     void cancelAmbient() { onMain(()->endAmbient(false)); }
-    void captureAmbient() {
-        onMain(()-> {
-            if(context==null || !ready || ambientLease!=null)return;
-            PowerManager power=context.getSystemService(PowerManager.class);
-            if(power.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE)return;
-            ambientCaptures++;ambientStarted=SystemClock.elapsedRealtime();ambientBaseline=generation;
-            ambientLease=scopedLease(600);updateFrames();
-            int token=++ambientToken;command(service->{service.frameInterval(100);service.refresh(token);});
-            main.postDelayed(timeoutAmbient,600);
-        });
+    void refreshInteractiveClock() {
+        if (uiActive && ready) command(service -> service.refresh(0));
+    }
+    boolean captureAmbient() {
+        if (context == null || !ready || ambientLease != null) return false;
+        PowerManager power = context.getSystemService(PowerManager.class);
+        if (power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_SEVERE) return false;
+        ambientCaptures++;
+        ambientStarted = SystemClock.elapsedRealtime();
+        ambientBaseline = generation;
+        ambientLease = scopedLease(600);
+        updateFrames();
+        int token = ++ambientToken;
+        command(service -> { service.frameInterval(100); service.refresh(token); });
+        main.postDelayed(timeoutAmbient,600);
+        return true;
     }
     private void ambientFrame() {
         if(ambientLease==null || generation==ambientBaseline)return;
@@ -125,7 +142,7 @@ final class RuntimeBridge {
         });
     }
     boolean started() { return ready; }
-    String diagnostics() { return "pid=" + pid + ", state=" + status + ", continuous=" + continuous + ", workerDeadline="+backgroundDeadline+", backgroundJobs="+backgroundJobs+", ambientCaptures="+ambientCaptures+", ambientCompleted="+ambientCompleted+", lastAmbientMs="+lastAmbientMs+", " + (hardware == null ? "hardware unavailable" : hardware.diagnostics()); }
+    String diagnostics() { return "pid=" + pid + ", state=" + status + ", continuous=" + continuous + ", workerDeadline="+backgroundDeadline+", backgroundJobs="+backgroundJobs+", ambientCaptures="+ambientCaptures+", ambientCompleted="+ambientCompleted+", lastAmbientMs="+lastAmbientMs+", idleWatchfaceCompleted="+idleWatchfaceCompleted+", idleWatchfaceTimeouts="+idleWatchfaceTimeouts+", lastIdleWatchfaceMs="+lastIdleWatchfaceMs+", lastWarmResumeMs="+lastWarmResumeMs+", " + (hardware == null ? "hardware unavailable" : hardware.diagnostics()); }
     String status() { return status; }
     int firmwarePid() { return pid; }
     private void updateFrames() {command(service->service.frames(frameListener!=null && (uiActive || ambientLease!=null)));}
@@ -158,13 +175,17 @@ final class RuntimeBridge {
                             main.post(() -> {
                                 if (session != epoch) return;
                                 ready = running; parked = sleeping; pid = process;
+                                if (running && !sleeping && warmResumeStarted >= 0) {
+                                    lastWarmResumeMs = SystemClock.elapsedRealtime() - warmResumeStarted;
+                                    warmResumeStarted = -1;
+                                }
                                 if(running && bootUntil>0) { bootUntil=0; updatePower(); }
                                 if (error != null && !error.isEmpty()) { failed(error); return; }
                                 status = running ? sleeping ? "Sleeping" : "Running" : "Booting Pebble…";
                                 redraw();
                             });
                         }
-                        @Override public void request(int kind, int value) { main.post(() -> { if (session == epoch) onHostRequest(kind,value); }); }
+                        @Override public void request(int kind, int value) { onHostRequest(session, kind, value); }
                         @Override public void installed(boolean success) { main.post(() -> { if (session == epoch) {
                             synchronized (installLock) { if (pendingInstall != null) pendingInstall.complete(success); }
                             toast(success ? "PBW installed" : "PBW installation failed; firmware may be busy");
@@ -194,6 +215,8 @@ final class RuntimeBridge {
         if (!bound) failed("Could not bind firmware service");
     }
     private void releaseConnection() {
+        warmResumeStarted = -1;
+        cancelIdleWatchface();
         endAmbient(false);
         synchronized (installLock) { if (pendingInstall != null) pendingInstall.complete(false); }
         backgroundDeadline=0; bootUntil=0; if(context!=null) BackgroundJobs.schedule(context,0);
@@ -213,13 +236,14 @@ final class RuntimeBridge {
         prefs.edit().putLong("first",count == 1 ? now : first).putInt("failures",count).apply();
         blocked = count >= 3;
         if (blocked) GuestSessionService.pause(context);
-        status = blocked ? "Recovery paused. Open options to retry safely." : "Recovering Pebble…";
+        status = blocked ? "Tap to restart safely." : "Recovering Pebble…";
         android.util.Log.w("PebbleRecovery",reason);
         main.removeCallbacks(reconnect);
         if (!blocked && (desiredActive || uiActive || RuntimeService.enabled(context) || SystemClock.elapsedRealtime() < leaseUntil))
             main.postDelayed(reconnect, count * 1000L);
         redraw();
     }
+    boolean recoveryBlocked() { return blocked; }
     void retry() {
         onMain(() -> {
             context.getSharedPreferences("recovery",0).edit().clear().apply();
@@ -231,9 +255,43 @@ final class RuntimeBridge {
         });
     }
     void stopWorker() { command(IFirmware::stopWorker); }
+    boolean returnToWatchface(Runnable finished) {
+        if (!BuildConfig.FULL_EMULATION || !ready || blocked || remote == null) return false;
+        if (idleWatchfaceLease != null) return true;
+        if (idleWatchfaceToken == Integer.MAX_VALUE) idleWatchfaceToken = 0;
+        int token = ++idleWatchfaceToken;
+        idleWatchfaceFinished = finished;
+        idleWatchfaceStarted = SystemClock.elapsedRealtime();
+        idleWatchfaceLease = scopedLease(2000);
+        command(service -> service.idleWatchface(token));
+        main.postDelayed(timeoutIdleWatchface, 2000);
+        return true;
+    }
+    boolean returningToWatchface() { return idleWatchfaceLease != null; }
+    void cancelIdleWatchface() { finishIdleWatchface(false, false); }
+    private void finishIdleWatchface(boolean completed, boolean timedOut) {
+        if (idleWatchfaceLease == null) return;
+        main.removeCallbacks(timeoutIdleWatchface);
+        EventLease lease = idleWatchfaceLease;
+        Runnable finished = idleWatchfaceFinished;
+        idleWatchfaceLease = null;
+        idleWatchfaceFinished = null;
+        if (completed || timedOut) {
+            lastIdleWatchfaceMs = SystemClock.elapsedRealtime() - idleWatchfaceStarted;
+            if (completed) idleWatchfaceCompleted++;
+            else idleWatchfaceTimeouts++;
+            finished.run(); // Let a visible ambient capture take over before releasing the CPU.
+        }
+        lease.close();
+    }
     void crashForTest() { command(IFirmware::terminate); }
-    private void onHostRequest(int kind, int value) {
+    private void onHostRequest(int session, int kind, int value) {
         main.post(() -> {
+            if (session != epoch) return;
+            if (kind == 30) {
+                if (value == idleWatchfaceToken) finishIdleWatchface(true, false);
+                return;
+            }
             if(kind==29) {
                 if(ambientLease!=null && value==ambientToken) {
                     main.removeCallbacks(finishAmbient);
@@ -245,13 +303,24 @@ final class RuntimeBridge {
             if (kind == 26) { backgroundDeadline = value; refreshBackground(); return; }
             if (kind == 25) { context.getSharedPreferences("runtime",0).edit().remove("lastApp").apply(); return; }
             if (kind == 22) { if (hardware != null) hardware.ownerChanged(); context.getSharedPreferences("runtime",0).edit().putInt("lastApp",value).apply(); return; }
-            if (kind >= 10 && kind <= 12) { AlarmBridge.schedule(context, kind, value); return; }
+            if (kind >= 10 && kind <= 12) {
+                AlarmBridge.schedule(context, kind, value);
+                if ((kind == 10 || kind == 12) && value > System.currentTimeMillis() / 1000) {
+                    WatchPermissions.queue(context, WatchPermissions.ALARMS);
+                    WatchPermissions.queue(context, WatchPermissions.NOTIFICATIONS);
+                }
+                return;
+            }
             if (kind == 16) { context.getSharedPreferences("deadlines", 0).edit().putInt("snoozeId", value).apply(); return; }
             if (kind == 14 || kind == 15) {
                 context.getSharedPreferences("deadlines", 0).edit().putInt("flags" + (kind == 14 ? 10 : 12), value & 3).apply(); return;
             }
             if (kind == 13) { AlarmBridge.dismiss(context); return; }
-            if (kind >= 2 && kind <= 8 && hardware != null) { hardware.request(kind, value); return; }
+            if (kind >= 2 && kind <= 8 && hardware != null) {
+                if (kind == 5 && value > 0 && uiActive) WatchPermissions.queue(context, WatchPermissions.MICROPHONE);
+                hardware.request(kind, value);
+                return;
+            }
             if (kind != 1 || vibrator == null) return;
             if (value <= 0 || !desiredActive) vibrator.cancel();
             else vibrator.vibrate(VibrationEffect.createOneShot(1000,
@@ -276,7 +345,19 @@ final class RuntimeBridge {
             command(s->s.frameInterval(interval));redraw();
         });
     }
-    void active(boolean value) { onMain(() -> { uiActive = value; updateFrames(); if(value)renderPolicyChanged(); refreshBackground(); if (hardware != null) hardware.active(value); updatePower(); if (value && remote == null && !bound && !blocked) bind(); }); }
+    void active(boolean value) { onMain(() -> {
+        if (uiActive != value) {
+            warmResumeStarted = value && ready && parked ? SystemClock.elapsedRealtime() : -1;
+        }
+        uiActive = value;
+        if (value) updatePower();
+        updateFrames();
+        if (value) renderPolicyChanged();
+        refreshBackground();
+        if (hardware != null) hardware.active(value);
+        if (!value) updatePower();
+        if (value && remote == null && !bound && !blocked) bind();
+    }); }
     void lease(long milliseconds) {
         long until = SystemClock.elapsedRealtime()+Math.max(1,Math.min(30000,milliseconds));
         incomingLease.accumulateAndGet(until,Math::max);

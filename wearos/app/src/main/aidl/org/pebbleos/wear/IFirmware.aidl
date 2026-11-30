@@ -23,6 +23,7 @@ interface IFirmware {
     oneway void workouts(in long[] spans);
     oneway void restoreSnooze(int id);
     oneway void launch(int id);
+    oneway void idleWatchface(int token);
     oneway void stopWorker();
     boolean install(in ParcelFileDescriptor archive);
     oneway void terminate();

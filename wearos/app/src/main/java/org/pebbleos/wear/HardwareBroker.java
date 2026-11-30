@@ -17,6 +17,7 @@ final class HardwareBroker implements SensorEventListener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SensorManager sensors;
     private final Sensor accelerometer, rotation;
+    private final boolean microphone;
     private final PowerManager power;
     private boolean constrained, blocked;
     private volatile boolean visible, captureRequested, playbackRequested;
@@ -37,6 +38,7 @@ final class HardwareBroker implements SensorEventListener {
         sensors = context.getSystemService(SensorManager.class);
         accelerometer = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         rotation = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        microphone = context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE);
         power = context.getSystemService(PowerManager.class);
         power.addThermalStatusListener(main::post, status -> { budgetChanged(); bridge.renderPolicyChanged(); });
         budgetChanged();
@@ -58,7 +60,8 @@ final class HardwareBroker implements SensorEventListener {
     }
     private void capabilities() {
         int flags = (accelerometer != null ? 1 : 0) | (rotation != null ? 2 : 0) | (visible ? 8 : 0);
-        if (visible && !constrained && !blocked && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) flags |= 4;
+        // Let the guest request recording so Android can ask for mic access at that moment.
+        if (visible && !constrained && !blocked && microphone) flags |= 4;
         if (blocked) flags = 0;
         bridge.nativeCapabilities(flags);
     }

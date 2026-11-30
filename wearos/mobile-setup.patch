@@ -33,7 +33,7 @@
 +            .setTitle("Connect a Wear OS Pebble watch?")
 +            .setMessage("Connect Pebble to the local Pebble Wear Bridge on this phone. Enable the bridge and select your paired watch there first.")
 +            .setPositiveButton("Connect") { _, _ ->
-+                libPebble.addQemuWatch("127.0.0.1:12344", true)
++                libPebble.addQemuWatch("127.0.0.1:12344", true, "Pebble Wear")
 +                setResult(RESULT_OK)
 +                finish()
 +            }
@@ -42,3 +42,88 @@
 +            .show()
 +    }
 +}
+--- a/composeApp/src/androidMain/kotlin/coredevices/coreapp/debug/QemuSetupReceiver.kt
++++ b/composeApp/src/androidMain/kotlin/coredevices/coreapp/debug/QemuSetupReceiver.kt
+@@ -27,7 +27,10 @@
+         val port = intent.getIntExtra("port", DEFAULT_PORT)
+         val connect = intent.getBooleanExtra("connect", true)
+         logger.i { "adding QEMU watch at $host:$port (connect=$connect)" }
+-        libPebble.addQemuWatch("$host:$port", connect)
++        val isPebbleWear = host == DEFAULT_HOST && port == DEFAULT_PORT &&
++            intent.getBooleanExtra("pebble_wear", false)
++        val displayName = if (isPebbleWear) "Pebble Wear" else null
++        libPebble.addQemuWatch("$host:$port", connect, displayName)
+     }
+
+     companion object {
+--- a/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/LibPebble.kt
++++ b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/LibPebble.kt
+@@ -408,8 +408,8 @@
+     public fun startClassicScan()
+     public fun stopClassicScan()
+
+-    /** Adds a watch reached over a TCP socket at [address] ("host:port"), bypassing any scan. */
+-    public fun addQemuWatch(address: String, connect: Boolean = false)
++    /** Adds a watch reached over a TCP socket [address] ("host:port") with an optional display name. */
++    public fun addQemuWatch(address: String, connect: Boolean = false, displayName: String? = null)
+ }
+
+ public interface RequestSync {
+--- a/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/Scanning.kt
++++ b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/Scanning.kt
+@@ -143,13 +143,13 @@
+         _isClassicScanning.value = false
+     }
+
+-    override fun addQemuWatch(address: String, connect: Boolean) {
++    override fun addQemuWatch(address: String, connect: Boolean, displayName: String?) {
+         Logger.d("addSocketWatch: $address (connect=$connect)")
+         val identifier = PebbleSocketIdentifier(address)
+         watchConnector.addScanResult(
+             PebbleScanResult(
+                 identifier = identifier,
+-                name = identifier.displayName(),
++                name = displayName ?: identifier.displayName(),
+                 rssi = 0,
+                 leScanRecord = null,
+             )
+--- a/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/WatchManager.kt
++++ b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/WatchManager.kt
+@@ -486,7 +486,14 @@
+                     )
+                 )
+             } else {
+-                mutableDevices.put(identifier, existing.copy(scanResult = scanResult))
++                // Refresh an explicit socket name without changing the identity or user nickname.
++                val socketName = (identifier as? PebbleSocketIdentifier)?.let {
++                    scanResult.name.takeIf { name -> name != it.displayName() }
++                }
++                mutableDevices.put(identifier, existing.copy(
++                    name = socketName ?: existing.name,
++                    scanResult = scanResult,
++                ))
+             }
+             mutableDevices
+         }
+--- a/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/FakeLibPebble.kt
++++ b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/FakeLibPebble.kt
+@@ -182,7 +182,7 @@
+         // No-op
+     }
+
+-    override fun addQemuWatch(address: String, connect: Boolean) {
++    override fun addQemuWatch(address: String, connect: Boolean, displayName: String?) {
+         // No-op
+     }
+
+--- a/libpebble3/src/androidHostTest/kotlin/io/rebble/libpebblecommon/connection/WatchManagerTest.kt
++++ b/libpebble3/src/androidHostTest/kotlin/io/rebble/libpebblecommon/connection/WatchManagerTest.kt
+@@ -216,7 +216,7 @@
+         override fun stopClassicScan() {
+         }
+
+-        override fun addQemuWatch(address: String, connect: Boolean) {
++        override fun addQemuWatch(address: String, connect: Boolean, displayName: String?) {
+         }
+     }
+     private val watchConfig = WatchConfig(multipleConnectedWatchesSupported = false).asFlow()

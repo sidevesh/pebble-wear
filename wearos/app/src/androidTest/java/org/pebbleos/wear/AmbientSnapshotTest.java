@@ -5,12 +5,30 @@ import android.os.SystemClock;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import org.junit.Test;
+import org.junit.Before;
+import org.junit.After;
 import org.junit.runner.RunWith;
 import java.io.*;
 import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public final class AmbientSnapshotTest {
+    private SharedPreferences runtime;
+    private Boolean previousKeepRunning;
+
+    @Before public void enableContinuousMode() {
+        runtime = InstrumentationRegistry.getInstrumentation().getTargetContext().getSharedPreferences("runtime", 0);
+        previousKeepRunning = runtime.contains("keepRunning") ? runtime.getBoolean("keepRunning", false) : null;
+        runtime.edit().putBoolean("keepRunning", true).commit();
+    }
+
+    @After public void restoreExecutionMode() {
+        var update = runtime.edit();
+        if (previousKeepRunning == null) update.remove("keepRunning");
+        else update.putBoolean("keepRunning", previousKeepRunning);
+        update.commit();
+    }
+
     @Test public void dimPebbleSnapshotKeepsSessionExecuting() throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         Context target = instrumentation.getTargetContext();

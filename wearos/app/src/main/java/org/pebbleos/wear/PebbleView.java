@@ -8,15 +8,19 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.GestureDetector;
 
 final class PebbleView extends View {
     private final Bitmap frame = Bitmap.createBitmap(260, 260, Bitmap.Config.ARGB_8888);
     private final Paint paint = new Paint();
     private final RectF display = new RectF();
     private boolean ambient;
+    private boolean hidden;
     private boolean lowBit;
-    void lowBit(boolean value) { lowBit=value; }
+    void lowBit(boolean value) {
+        if (lowBit == value) return;
+        lowBit = value;
+        if (ambient) invalidate();
+    }
     private long frameGeneration=-1;
     private final RectF ambientTarget=new RectF();
     private Bitmap lowBitFrame;
@@ -42,22 +46,27 @@ final class PebbleView extends View {
     private int touchPointer = -1;
     private boolean touching;
     private int touchX, touchY;
+    private final Runnable openWearApps;
+    private boolean bottomGesture;
+    private float swipeX, swipeY;
     private long ambientMinute = Long.MIN_VALUE;
-    private final GestureDetector gestures;
-
-    PebbleView(Context context) {
-        super(context); setFocusable(true);
-        gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
-            @Override public void onLongPress(MotionEvent event) {
-                if (event.getY() < getHeight() * .15f) { releaseInput(); performLongClick(); }
-            }
-        });
+    private long ambientPlacementMinute = Long.MIN_VALUE;
+    PebbleView(Context context, Runnable openWearApps) {
+        super(context);
+        this.openWearApps = openWearApps;
+        setFocusable(true);
     }
 
     boolean faceAmbient() { return true; }
+    void hidden(boolean value) { hidden = value; }
     void newFrame() {
-        frameGeneration=RuntimeBridge.INSTANCE.copyFrame(frame,frameGeneration);
-        invalidate();
+        RuntimeBridge bridge = RuntimeBridge.INSTANCE;
+        long previous = frameGeneration;
+        frameGeneration = bridge.copyFrame(frame, previous);
+        String status = bridge.nativeReady() ? null : bridge.status();
+        if (frameGeneration != previous || (!ambient && !java.util.Objects.equals(status, lastStatus))) {
+            postInvalidateOnAnimation();
+        }
     }
     void ambient(boolean value) {
         ambient=value;
@@ -67,12 +76,18 @@ final class PebbleView extends View {
     void refreshAmbient() {
         if(!ambient)return;
         long minute=Math.floorDiv(System.currentTimeMillis(),60000);
-        if(minute!=ambientMinute) { ambientMinute=minute;RuntimeBridge.INSTANCE.captureAmbient(); }
-        invalidate();
+        if (minute != ambientPlacementMinute) {
+            ambientPlacementMinute = minute;
+            invalidate();
+        }
+        if (minute != ambientMinute && RuntimeBridge.INSTANCE.captureAmbient()) {
+            ambientMinute = minute;
+        }
     }
 
     @Override protected void onDraw(Canvas canvas) {
         canvas.drawColor(Color.BLACK);
+        if (hidden) return;
         paint.setColor(Color.WHITE);
         paint.setTextAlign(Paint.Align.CENTER);
         if (!ambient && !RuntimeBridge.INSTANCE.nativeReady()) {
@@ -92,6 +107,7 @@ final class PebbleView extends View {
             canvas.restore();
             return;
         }
+        lastStatus = null;
         if (ambient) {
             int shift = (int)((System.currentTimeMillis() / 60000) % 7) - 3;
             float size = Math.min(getWidth(), getHeight()) * .78f;
@@ -113,6 +129,9 @@ final class PebbleView extends View {
         control(canvas,getWidth()*.84f,getHeight()*.23f,1);
         control(canvas,getWidth()*.955f,getHeight()*.52f,2);
         control(canvas,getWidth()*.84f,getHeight()*.80f,3);
+        paint.setColor(org.pebbleos.bridge.ui.Ui.SURFACE);
+        canvas.drawRoundRect(getWidth() * .45f, getHeight() * .94f, getWidth() * .55f,
+                getHeight() * .95f, getHeight() * .005f, getHeight() * .005f, paint);
     }
     private void control(Canvas canvas,float x,float y,int key) {
         boolean pressed=keys.indexOfValue(key)>=0;
@@ -129,9 +148,30 @@ final class PebbleView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (ambient) return false;
-        gestures.onTouchEvent(event);
-        if (display.isEmpty() || !RuntimeBridge.INSTANCE.nativeReady()) return true;
+        if (ambient || hidden) return false;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN && event.getY() >= getHeight() * .90f
+                && Math.abs(event.getX() - getWidth() / 2f) <= getWidth() * .25f) {
+            bottomGesture = true;
+            swipeX = event.getX();
+            swipeY = event.getY();
+            return true;
+        }
+        if (bottomGesture) {
+            if (action == MotionEvent.ACTION_UP) {
+                bottomGesture = false;
+                float rise = swipeY - event.getY();
+                if (rise >= getHeight() * .12f && Math.abs(event.getX() - swipeX) < rise) openWearApps.run();
+            } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+                bottomGesture = false;
+            }
+            return true;
+        }
+        if (!RuntimeBridge.INSTANCE.nativeReady()) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP && RuntimeBridge.INSTANCE.recoveryBlocked()) performClick();
+            return true;
+        }
+        if (display.isEmpty()) return true;
         invalidate();
         int index = event.getActionIndex(), pointer = event.getPointerId(index);
         float x = event.getX(index), y = event.getY(index);
@@ -177,15 +217,16 @@ final class PebbleView extends View {
 
     @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
-        info.setContentDescription("Pebble display. Use actions for watch buttons or options.");
-        String[] labels = {"Back", "Up", "Select", "Down", "Pebble options"};
+        info.setContentDescription(RuntimeBridge.INSTANCE.recoveryBlocked()
+            ? "Pebble needs recovery. Tap to restart safely." : "Pebble display. Use actions for watch buttons.");
+        String[] labels = {"Back", "Up", "Select", "Down"};
         for (int i = 0; i < labels.length; i++) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(0x01020000 + i, labels[i]));
     }
     @Override public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
         int key = action - 0x01020000;
-        if (key >= 0 && key <= 4 && !ambient) {
-            if (key == 4) performLongClick();
-            else { RuntimeBridge.INSTANCE.key(key, true); RuntimeBridge.INSTANCE.key(key, false); }
+        if (key >= 0 && key < 4 && !ambient && !hidden) {
+            RuntimeBridge.INSTANCE.key(key, true);
+            RuntimeBridge.INSTANCE.key(key, false);
             return true;
         }
         return super.performAccessibilityAction(action, arguments);
@@ -194,6 +235,7 @@ final class PebbleView extends View {
     @Override public boolean performClick() { super.performClick(); return true; }
 
     void releaseInput() {
+        bottomGesture = false;
         for (int i = 0; i < keys.size(); i++) RuntimeBridge.INSTANCE.key(keys.valueAt(i), false);
         keys.clear(); touchPointer = -1;
         if (touching) { RuntimeBridge.INSTANCE.touch(false, touchX, touchY); touching = false; }

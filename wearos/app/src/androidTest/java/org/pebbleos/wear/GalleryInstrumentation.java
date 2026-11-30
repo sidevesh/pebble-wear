@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.graphics.Bitmap;
-import android.view.ViewGroup;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.file.Files;
@@ -38,7 +37,7 @@ public final class GalleryInstrumentation extends Instrumentation {
                     if(action.equals("key")) {
                         int key=request.getInt("key");RuntimeBridge.INSTANCE.key(key,true);SystemClock.sleep(120);RuntimeBridge.INSTANCE.key(key,false);SystemClock.sleep(500);
                     } else if(action.equals("options")) {
-                        runOnMainSync(()->((ViewGroup)activity.findViewById(android.R.id.content)).getChildAt(0).performLongClick());SystemClock.sleep(500);
+                        WatchPermissions.queue(context, WatchPermissions.REVIEW);SystemClock.sleep(500);
                     } else if(action.equals("install")) {
                         String name=request.getString("file");if(!name.matches("[A-Za-z0-9_-]+\\.pbw"))throw new IOException("Invalid fixture");
                         byte[] bytes=Files.readAllBytes(new File(context.getFilesDir(),"inbox/"+name).toPath());

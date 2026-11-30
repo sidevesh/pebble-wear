@@ -2,16 +2,19 @@ package org.pebbleos.wear;
 
 import android.util.Log;
 import com.google.android.gms.tasks.Tasks;
+import com.google.android.gms.tasks.Task;
 import com.google.android.gms.wearable.*;
+import org.pebbleos.bridge.WatchOptions;
 import org.pebbleos.bridge.Wire;
 import java.io.*;
-import java.net.*;
+import java.net.Socket;
 import java.util.Set;
 import java.util.concurrent.*;
 
 /** Data Layer does Bluetooth/Wi-Fi reconnection; a protocol frame grants a short wake lease. */
 public final class WatchLink extends WearableListenerService {
     private static final ExecutorService io = Executors.newCachedThreadPool();
+    private static final ExecutorService options = Executors.newSingleThreadExecutor();
     private static final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
     private static final Set<Runnable> links = ConcurrentHashMap.newKeySet();
     private static final java.util.concurrent.atomic.AtomicBoolean importing = new java.util.concurrent.atomic.AtomicBoolean();
@@ -19,6 +22,51 @@ public final class WatchLink extends WearableListenerService {
     static void closeAll() {
         for (Runnable close : links) close.run();
         for (Socket socket : sockets) try { socket.close(); } catch (IOException ignored) {}
+    }
+    @Override public Task<byte[]> onRequest(String nodeId, String path, byte[] bytes) {
+        if (!WatchOptions.PATH.equals(path) || bytes == null || bytes.length > 2048) return null;
+        return Tasks.call(options, () -> applyOptions(this, DataMap.fromByteArray(bytes)).toByteArray());
+    }
+
+    static DataMap applyOptions(android.content.Context context, DataMap request) throws IOException {
+        var prefs = context.getSharedPreferences(RuntimeService.PREFS, MODE_PRIVATE);
+        var runtime = RuntimeBridge.INSTANCE;
+        switch (request.getString(WatchOptions.COMMAND, "")) {
+            case "read" -> { }
+            case WatchOptions.CONNECTION -> {
+                boolean enabled = request.getBoolean(WatchOptions.CONNECTION);
+                RuntimeService.enable(context, enabled);
+                if (enabled) WatchPermissions.queue(context, WatchPermissions.NOTIFICATIONS);
+            }
+            case WatchOptions.REVIEW_PERMISSIONS -> WatchPermissions.queue(context, WatchPermissions.REVIEW);
+            case WatchOptions.DISPLAY -> {
+                String mode = request.getString(WatchOptions.DISPLAY);
+                if (!WatchOptions.validDisplay(mode)) throw new IllegalArgumentException("Unknown display mode");
+                prefs.edit().putString(WatchOptions.DISPLAY, mode).apply();
+                if (runtime.started()) runtime.renderPolicyChanged();
+            }
+            case WatchOptions.KEEP_RUNNING -> {
+                boolean keep = request.getBoolean(WatchOptions.KEEP_RUNNING);
+                prefs.edit().putBoolean(WatchOptions.KEEP_RUNNING, keep).apply();
+                if (!keep) GuestSessionService.pause(context);
+            }
+            case "pause" -> GuestSessionService.pause(context);
+            case "stopWorker" -> runtime.stopWorker();
+            case "restart" -> {
+                runtime.start(context);
+                runtime.retry();
+            }
+            case "clearHealth" -> {
+                try (HealthStore store = new HealthStore(context)) { store.clear(); }
+                HostServices.changed();
+            }
+            default -> throw new IllegalArgumentException("Unknown watch option");
+        }
+        DataMap reply = new DataMap();
+        reply.putString(WatchOptions.DISPLAY, prefs.getString(WatchOptions.DISPLAY, RenderPolicy.DEFAULT_MODE));
+        reply.putBoolean(WatchOptions.KEEP_RUNNING, GuestSessionService.keepRunning(context));
+        reply.putBoolean(WatchOptions.CONNECTION, RuntimeService.enabled(context));
+        return reply;
     }
     @Override public void onDataChanged(DataEventBuffer events) {
         for(DataEvent event:events) if(event.getType()==DataEvent.TYPE_DELETED && "/pebble/health/v2".equals(event.getDataItem().getUri().getPath())) {
@@ -130,7 +178,7 @@ public final class WatchLink extends WearableListenerService {
         try {
             if (!RuntimeService.enabled(this)) return;
             RuntimeBridge runtime = awaitFirmware();
-            try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), Wire.PORT);
+            try (Socket socket = new Socket(Wire.LOOPBACK_HOST, Wire.PORT);
                  InputStream incoming = Tasks.await(client.getInputStream(channel), 10, TimeUnit.SECONDS);
                  OutputStream outgoing = Tasks.await(client.getOutputStream(channel), 10, TimeUnit.SECONDS)) {
                 sockets.add(socket); socket.setTcpNoDelay(true);

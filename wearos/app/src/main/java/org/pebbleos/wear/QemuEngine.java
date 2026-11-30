@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
+import org.pebbleos.bridge.Wire;
 
 /** Full Cortex-M guest; Android owns the child lifetime, display pacing and sleep. */
 final class QemuEngine extends FirmwareEngine {
@@ -53,6 +54,9 @@ final class QemuEngine extends FirmwareEngine {
     private void input(IoAction action) {
         // A health-history upload or a slow serial reply must not delay buttons.
         execute(inputCommands, () -> {
+            synchronized (displayGate) {
+                while (ready && parked && desiredActive && !closed) displayGate.wait();
+            }
             if (!ready || parked) return;
             synchronized (monitor) {
                 if (!closed && !parked) action.run();
@@ -143,7 +147,7 @@ final class QemuEngine extends FirmwareEngine {
                     "-kernel", kernel.getAbsolutePath(), "-drive", "if=mtd,format=raw,file=" + flash,
                     "-display", "none",
                     "-monitor", "none", "-qmp", "unix:" + qmp + ",server=on,wait=off",
-                    "-serial", "null", "-serial", "tcp:127.0.0.1:12344,server=on,wait=off",
+                    "-serial", "null", "-serial", "tcp:" + Wire.LOOPBACK_HOST + ":" + Wire.PORT + ",server=on,wait=off",
                     "-serial", "unix:" + console + ",server=on,wait=off",
                     "-serial", "unix:" + host + ",server=on,wait=off",
                     "-rtc", "base=utc", "-pidfile", pidfile.getAbsolutePath(), "-S", "-no-reboot"));
@@ -272,8 +276,8 @@ final class QemuEngine extends FirmwareEngine {
                 monitor.execute("cont", null);
                 parked = false;
             }
-            command(13, new byte[0]); flush();
             synchronized (displayGate) { displayGate.notifyAll(); }
+            command(13, new byte[0]); flush();
             events.request(20, 0);
         } else if (!active && !parked) {
             synchronized (monitor) {
@@ -284,7 +288,11 @@ final class QemuEngine extends FirmwareEngine {
             events.request(20, 1);
         }
     }
-    @Override void nativeSetActive(boolean value) { desiredActive = value; execute(() -> setActive(desiredActive)); }
+    @Override void nativeSetActive(boolean value) {
+        desiredActive = value;
+        if (!value) synchronized (displayGate) { displayGate.notifyAll(); }
+        execute(() -> setActive(desiredActive));
+    }
     @Override boolean nativeReady() { return ready && !closed; }
     @Override boolean nativeIsParked() { return parked || closed; }
     @Override long nativeCopyFrame(Bitmap bitmap) { return display == null ? 0 : display.copy(bitmap); }
@@ -334,6 +342,9 @@ final class QemuEngine extends FirmwareEngine {
     @Override void nativeStepHistory(long[] rows) { if (rows != null && rows.length <= 129600 && rows.length % 3 == 0) send(203, () -> rpc.upload(3, QemuRpc.longs(rows))); }
     @Override void nativeRestoreSnooze(int id) { send(9, () -> command(9, QemuRpc.ints(id))); }
     @Override void nativeLaunch(int id) { send(10, () -> command(10, QemuRpc.ints(id))); }
+    @Override void idleWatchface(int token) {
+        execute(() -> { if (ready && !parked) command(16, QemuRpc.ints(token)); });
+    }
     @Override void nativeRefresh(int token) { execute(() -> { if (!parked && ready) command(11, QemuRpc.ints(token)); }); }
     @Override void nativeStopWorker() { send(12, () -> command(12, new byte[0])); }
     @Override void nativeKey(int key, boolean down) {

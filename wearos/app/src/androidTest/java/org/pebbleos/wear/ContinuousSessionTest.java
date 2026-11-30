@@ -1,15 +1,66 @@
 package org.pebbleos.wear;
 
+import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.wear.ongoing.OngoingActivity;
 import org.junit.Test;
+import org.junit.Before;
+import org.junit.After;
 import java.io.*;
 import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public final class ContinuousSessionTest {
+    private SharedPreferences runtime;
+    private Boolean previousKeepRunning;
+
+    @Before public void enableContinuousMode() {
+        runtime = InstrumentationRegistry.getInstrumentation().getTargetContext().getSharedPreferences("runtime", 0);
+        previousKeepRunning = runtime.contains("keepRunning") ? runtime.getBoolean("keepRunning", false) : null;
+        runtime.edit().putBoolean("keepRunning", true).commit();
+    }
+
+    @After public void restoreExecutionMode() {
+        var update = runtime.edit();
+        if (previousKeepRunning == null) update.remove("keepRunning");
+        else update.putBoolean("keepRunning", previousKeepRunning);
+        update.commit();
+    }
+
+    @Test public void pauseRemovesTheOngoingDisplaySession() throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var target = instrumentation.getTargetContext();
+        assumeTrue(target.getSystemService(NotificationManager.class).areNotificationsEnabled());
+        shell("input keyevent KEYCODE_WAKEUP");
+        var activity = instrumentation.startActivitySync(new Intent(target, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            OngoingActivity session = null;
+            long deadline = SystemClock.elapsedRealtime() + 10000;
+            while (session == null && SystemClock.elapsedRealtime() < deadline) {
+                session = OngoingActivity.recoverOngoingActivity(target, GuestSessionService.NOTIFICATION);
+                if (session == null) SystemClock.sleep(50);
+            }
+            assertNotNull("Pebble did not publish the ongoing display session", session);
+            assertNotNull("The display session has no return action", session.getTouchIntent());
+        } finally {
+            instrumentation.runOnMainSync(() -> {
+                GuestSessionService.pause(target);
+                activity.finish();
+            });
+        }
+        long deadline = SystemClock.elapsedRealtime() + 5000;
+        while (OngoingActivity.recoverOngoingActivity(target, GuestSessionService.NOTIFICATION) != null
+                && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
+        assertNull("Pause left the ongoing display session on the watch",
+                OngoingActivity.recoverOngoingActivity(target, GuestSessionService.NOTIFICATION));
+    }
+
     @Test public void appTimersAndClockTicksExecuteHiddenDuringDoze() throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         var target = instrumentation.getTargetContext();

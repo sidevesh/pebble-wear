@@ -9,6 +9,7 @@ public final class Wire {
     public static final String INSTALL_PATH = "/pebble/install/v2";
     public static final int HELLO = 0x7ffe;
     public static final byte VERSION = 2;
+    public static final String LOOPBACK_HOST = "127.0.0.1";
     public static final int PORT = 12344;
     public static final int STARTUP_WAIT_MS = 75_000;
     public record Frame(int protocol, byte[] payload) {

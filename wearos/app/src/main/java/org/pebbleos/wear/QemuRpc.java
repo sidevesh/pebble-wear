@@ -8,15 +8,19 @@ import java.util.concurrent.*;
 /** One outstanding request; the reader separately delivers guest host events. */
 final class QemuRpc implements Closeable {
     static final int MAGIC = 0x31485750, MAX_PACKET = 8192;
+    private static final int ACK_TIMEOUT_SECONDS = 30;
+    private static final int[] CONNECTION_CLOSED = new int[0];
     private final LocalSocket socket;
     private final InputStream input;
     private final OutputStream output;
     private final ArrayBlockingQueue<int[]> acknowledgements = new ArrayBlockingQueue<>(2);
     private volatile IOException failure;
-    private boolean receivedFirstAcknowledgement;
     private volatile byte[] playback = new byte[0];
     QemuRpc(File path, java.lang.Process child, FirmwareEngine.Events events) throws IOException {
-        socket = QemuMonitor.connect(path, child);
+        this(QemuMonitor.connect(path, child), events);
+    }
+    QemuRpc(LocalSocket socket, FirmwareEngine.Events events) throws IOException {
+        this.socket = socket;
         socket.setSoTimeout(0); // blocked read sleeps; command waits are bounded below
         input = new BufferedInputStream(socket.getInputStream());
         output = new BufferedOutputStream(socket.getOutputStream());
@@ -38,7 +42,10 @@ final class QemuRpc implements Closeable {
                     } else if (kind == 0x8002 && length <= 1024 && length % 2 == 0) playback = bytes;
                     else throw new IOException("Invalid guest host-bridge packet");
                 }
-            } catch (IOException e) { failure = e; }
+            } catch (IOException e) {
+                failure = e;
+                acknowledgements.offer(CONNECTION_CLOSED);
+            }
         }, "Pebble-guest-RPC");
         reader.setDaemon(true); reader.start();
     }
@@ -57,14 +64,17 @@ final class QemuRpc implements Closeable {
                 .putInt(MAGIC).putShort((short)kind).putShort((short)bytes.length).array();
         output.write(header); output.write(bytes); output.flush();
         try {
-            // The guest announces readiness before the launcher finishes initializing.
-            int timeoutSeconds = receivedFirstAcknowledgement ? 5 : 30;
-            int[] ack = acknowledgements.poll(timeoutSeconds, TimeUnit.SECONDS);
-            if (ack == null || ack[0] != kind) {
-                failure = new IOException("Guest host-bridge acknowledgement timeout");
+            // The launcher and system tasks can still be busy after readiness or a wakeup.
+            int[] ack = acknowledgements.poll(ACK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (failure != null) throw failure;
+            if (ack == null) {
+                failure = new IOException("Guest host-bridge acknowledgement timed out for command " + kind);
                 throw failure;
             }
-            receivedFirstAcknowledgement = true;
+            if (ack[0] != kind) {
+                failure = new IOException("Guest host-bridge acknowledged command " + ack[0] + " while waiting for " + kind);
+                throw failure;
+            }
             return ack[1] != 0;
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException(e); }
     }

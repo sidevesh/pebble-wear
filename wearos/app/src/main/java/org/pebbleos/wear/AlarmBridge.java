@@ -59,7 +59,7 @@ final class AlarmBridge {
         manager.createNotificationChannel(channel);
         PendingIntent open = PendingIntent.getActivity(c, 12, new Intent(c, MainActivity.class)
             .putExtra("alarm", true), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        manager.notify(102, new Notification.Builder(c, channelId).setSmallIcon(R.drawable.ic_watch)
+        manager.notify(102, new Notification.Builder(c, channelId).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Pebble alarm").setContentText("Open Pebble to dismiss or snooze")
             .setCategory(Notification.CATEGORY_ALARM).setContentIntent(open).setAutoCancel(true)
             .setTimeoutAfter(60000).build());

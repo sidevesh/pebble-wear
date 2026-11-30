@@ -12,6 +12,7 @@ import java.util.concurrent.*;
 
 /** Session-local buffering only: a broken transport always gets a fresh Pebble handshake. */
 public final class RelayService extends Service {
+    private static volatile RelayService active;
     private final ExecutorService io = Executors.newCachedThreadPool();
     private final Object changed = new Object();
     private volatile CapabilityInfo available;
@@ -22,6 +23,27 @@ public final class RelayService extends Service {
     private volatile boolean stopped;
     private volatile int failures;
     private static final Wire.Frame END = new Wire.Frame(-1,new byte[0]);
+
+    static boolean restoreIfEnabled(Context context) {
+        if (!context.getSharedPreferences("bridge", 0).getBoolean("relay", false)) return false;
+        if (active != null) return true;
+        try {
+            status(context, "Getting your phone ready…");
+            enable(context, true);
+            return true;
+        } catch (IllegalStateException | SecurityException error) {
+            status(context, "Open Pebble Wear to restore the phone connection.");
+            android.util.Log.w("PebbleRelay", "Could not restore the phone connection", error);
+            return false;
+        }
+    }
+
+    static boolean isListening() {
+        RelayService service = active;
+        ServerSocket listener = service == null ? null : service.server;
+        return listener != null && !listener.isClosed();
+    }
+
     static void enable(Context c, boolean enabled) {
         SharedPreferences prefs = c.getSharedPreferences("bridge",0);
         boolean previouslyEnabled = prefs.getBoolean("relay", false);
@@ -56,6 +78,7 @@ public final class RelayService extends Service {
         PendingIntent open = PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         startForeground(1,new Notification.Builder(this,"relay").setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Pebble Wear").setContentText("Your watch connection is on").setOngoing(true).setContentIntent(open).build());
+        active = this;
         Wearable.getCapabilityClient(this).addListener(capabilities,"pebble_firmware")
             .addOnFailureListener(error -> status(this,"Watch connection unavailable"));
         io.execute(this::serve);
@@ -63,7 +86,7 @@ public final class RelayService extends Service {
     private void serve() {
         try (ServerSocket listener = new ServerSocket()) {
             listener.setReuseAddress(true);
-            listener.bind(new InetSocketAddress("127.0.0.1",Wire.PORT),1);
+            listener.bind(new InetSocketAddress(Wire.LOOPBACK_HOST,Wire.PORT),1);
             server = listener;
             while (!stopped) {
                 status(this, "Ready for the Pebble app");
@@ -163,10 +186,14 @@ public final class RelayService extends Service {
     }
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public void onDestroy() {
+        if (active == this) active = null;
         stopped = true;
         Wearable.getCapabilityClient(this).removeListener(capabilities,"pebble_firmware");
         disconnect();
         try { if (server != null) server.close(); } catch (IOException ignored) {}
-        io.shutdownNow(); status(this,"Phone connection is off"); super.onDestroy();
+        io.shutdownNow();
+        boolean enabled = getSharedPreferences("bridge", 0).getBoolean("relay", false);
+        status(this, enabled ? "Open Pebble Wear to restore the phone connection." : "Phone connection is off");
+        super.onDestroy();
     }
 }

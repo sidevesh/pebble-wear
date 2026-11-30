@@ -16,6 +16,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
 
 object HealthSync {
+    private fun allowedSource(context: Context, source: String): Boolean =
+        source.isNotBlank() && source != context.packageName && source != PebbleRegistrationService.PEBBLE_PACKAGE
+
+    fun selectedSource(context: Context): String? =
+        context.getSharedPreferences("bridge", 0).getString("source", null)
+            ?.takeIf { allowedSource(context, it) }
+
     @Synchronized private fun revision(context:Context):Long {
         val prefs=context.getSharedPreferences("bridge",0)
         val value=maxOf(System.currentTimeMillis(),prefs.getLong("healthRevision",0)+1)
@@ -38,8 +45,8 @@ object HealthSync {
             token=page.pageToken
         }while(token!=null)
     }
-    private suspend fun <T:Record> records(context:Context,type:kotlin.reflect.KClass<T>):List<T> {
-        val result=mutableListOf<T>(); eachRecord(context,type) { result+=it }; return result
+    private suspend fun <T:Record> records(context:Context,type:kotlin.reflect.KClass<T>,source:String):List<T> {
+        val result=mutableListOf<T>(); eachRecord(context,type,source) { result+=it }; return result
     }
     suspend fun sources(context: Context): List<String> {
         val granted = HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
@@ -50,7 +57,7 @@ object HealthSync {
         }
         include(SleepSessionRecord::class); include(ActiveCaloriesBurnedRecord::class); include(BasalMetabolicRateRecord::class)
         include(ExerciseSessionRecord::class); include(StepsRecord::class); include(DistanceRecord::class); include(HeartRateRecord::class)
-        return origins.sorted()
+        return origins.filter { allowedSource(context, it) }.sorted()
     }
     suspend fun sync(context:Context,urgent:Boolean):String=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { syncInBackground(context,urgent) }
     private suspend fun syncInBackground(context: Context, urgent: Boolean): String {
@@ -59,8 +66,15 @@ object HealthSync {
         val granted = client.permissionController.getGrantedPermissions()
         reconcile(context,granted)
         if (granted.none { it in permissions }) { clear(context); return "Health access removed; imported watch data cleared." }
-        val source = context.getSharedPreferences("bridge",0).getString("source",null)
-        check(!source.isNullOrBlank()) { "Choose the health provider to import; providers are never added together" }
+        val prefs = context.getSharedPreferences("bridge", 0)
+        val source = selectedSource(context) ?: run {
+            val previous = prefs.getString("source", null)
+            if (previous != null && !allowedSource(context, previous)) {
+                clear(context)
+                if (prefs.getString("source", null) == previous) prefs.edit().remove("source").apply()
+            }
+            return "Choose a health data source in Pebble Wear."
+        }
         val synced=revision(context)
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
@@ -69,7 +83,7 @@ object HealthSync {
         val now = Instant.now().epochSecond
         val days = ArrayList((0..29).map { today.minusDays(it.toLong()).toString() })
         val sleepAllowed = HealthPermission.getReadPermission(SleepSessionRecord::class) in granted
-        val sleeping = (if (HealthPermission.getReadPermission(SleepSessionRecord::class) in granted) records(context, SleepSessionRecord::class) else emptyList()).filter { it.metadata.dataOrigin.packageName == source }
+        val sleeping = (if (sleepAllowed) records(context, SleepSessionRecord::class, source) else emptyList())
             .groupBy { it.endTime.atZone(zone).toLocalDate() }
         for ((day, sessions) in sleeping) {
             val index = java.time.temporal.ChronoUnit.DAYS.between(day, today).toInt()
@@ -102,8 +116,8 @@ object HealthSync {
             .filter { it.endMillis() <= System.currentTimeMillis() && it.endMillis()-it.startMillis() <= 86400000 }
             .takeLast(256).flatMap { listOf(it.startMillis()/1000, it.endMillis()/1000) }.toLongArray()
         val workoutAllowed=HealthPermission.getReadPermission(ExerciseSessionRecord::class) in granted
-        val workouts=(if(workoutAllowed) records(context,ExerciseSessionRecord::class) else emptyList())
-            .filter { it.metadata.dataOrigin.packageName==source && it.endTime<=Instant.now() }
+        val workouts=(if(workoutAllowed) records(context,ExerciseSessionRecord::class,source) else emptyList())
+            .filter { it.endTime<=Instant.now() }
             .sortedBy { it.endTime }.takeLast(256).flatMap { record ->
                 val type=when(record.exerciseType) {
                     ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> 5L
@@ -140,6 +154,7 @@ object HealthSync {
             if(record.endTime<=Instant.now() && record.startTime>=Instant.now().minusSeconds(30L*86400))stepIntervals.add(record.startTime.toEpochMilli(),record.endTime.toEpochMilli(),record.count)
         }
         val measuredSteps=stepIntervals.build()
+        if (selectedSource(context) != source) return "The health data source changed. Sync again to import its records."
         val request = PutDataMapRequest.create("/pebble/health/v3")
         request.dataMap.apply {
             putLong("schema", 3);
@@ -153,7 +168,7 @@ object HealthSync {
         val item = request.asPutDataRequest()
         if (urgent) item.setUrgent()
         Wearable.getDataClient(context).putDataItem(item).await()
-        return if (granted.none { it in permissions }) "Read access removed; clearing imported watch data." else "Health history snapshot queued for your watch from $source. No sleep stages are labelled restful sleep."
+        return "Health history is ready to sync to your watch."
     }
     suspend fun clear(context: Context) {
         val request=PutDataMapRequest.create("/pebble/health/v3")

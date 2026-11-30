@@ -1,1 +1,5 @@
-<resources />
+<resources>
+    <string-array name="android_wear_capabilities">
+        <item>pebble_watch_options</item>
+    </string-array>
+</resources>
