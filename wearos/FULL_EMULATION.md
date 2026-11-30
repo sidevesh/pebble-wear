@@ -19,9 +19,9 @@ in `artifacts/backups/pebble-wearos-0.7-before-full-emulation.tar.gz`.
   pixels; Android handles screen brightness and ambient rendering.
 - Ambient completion is delayed until a framebuffer request made after the guest
   app-event fence has completed. This prevents capturing an older cached frame.
-- Opening Pebble starts a continuous foreground session independent of display visibility.
-  Its partial wake lock keeps guest execution active; Doze additionally requires
-  the user-granted battery exemption. Explicit pause restores parking behavior.
+- Pebble normally parks the guest between ambient snapshots. The optional
+  continuous foreground session holds a partial wake lock independent of display
+  visibility. Doze additionally requires the user-granted battery exemption.
 - When parking, QMP stops guest virtual time, then Android SIGSTOPs the entire owned process.
   Parked QEMU threads cannot poll devices, advance guest timers or consume CPU.
   Resume uses SIGCONT, QMP `cont`, current wall time and elapsed-deadline repair.
@@ -45,6 +45,10 @@ records. Guest SDK calls read the imported snapshot and history. Raw minute VMC,
 orientation and light records remain unavailable; no substitute data is invented.
 Partial-day step sums enter a checked firmware syscall rather than accessing
 privileged host records directly from unprivileged app code.
+
+The clock on the virtual watch comes from Wear OS. The
+[health status patch](../artifacts/pebble-guest-wear-health-status.patch) separates
+guest activity initialization from availability of the first health reading.
 
 Apps can still explicitly request accelerometer, tap, compass, microphone and
 speaker services. The Android broker retains visibility, permission, thermal and
@@ -81,24 +85,9 @@ the bounded catch-up policy. Continuous sessions execute the callbacks instead.
 
 ## Rebuilding
 
-Requires Python 3.12+, the existing SDK/NDK/JDK setup, `pkg-config`, Meson and Ninja in `.venv`.
-Build caches must have paths without spaces. Each source archive has a checked
-SHA-256; git dependencies have pinned revisions in `tools/wearos/emulation-sources.json`.
-The Android/QEMU patch is `tools/wearos/qemu/android.patch`.
-
-```sh
-.venv/bin/python tools/wearos/build_emulator.py --abi arm64-v8a --cache /private/tmp/pebble-emulation
-.venv/bin/python tools/wearos/build_emulator.py --abi armeabi-v7a --cache /private/tmp/pebble-emulation
-.venv/bin/python tools/wearos/build_shared_display.py
-./wearos/gradlew -p wearos :app:assembleDebug :phone:assembleDebug
-```
-
-The Android app expects the generated `wearos/app/src/main/assets/guest` directory.
-Generate it in the matching PebbleOS firmware checkout with
-`tools/wearos/build_guest.py --qemu-source /private/tmp/pebble-emulation/qemu`
-and copy the directory to this checkout before building. 0.10.0-dev uses the same
-kernel and flash template as 0.9.5. This repository carries the 0.9.5 guest
-changes in `artifacts/pebble-guest-0.9.5.patch`.
+Follow the [source build](../docs/BUILD.md) to assemble the watch and phone
+applications. The [firmware patch](../firmware/README.md) and
+[QEMU build inputs](../tools/wearos/) are pinned separately.
 
 Android reads the guest's raw framebuffer from a private shared mapping by
 default. Use `-PsharedFramebuffer=false` to build with the previous VNC display

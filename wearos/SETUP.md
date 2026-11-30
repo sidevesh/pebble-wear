@@ -1,35 +1,26 @@
-# PebbleOS Wear 0.9-dev test bundle
+# Install and use Pebble Wear
 
-Unzip this folder. Install Android platform-tools so `adb` is on PATH. Connect
-your paired Wear OS watch and Android phone over ADB, then run:
+[Build the watch and phone APKs](../docs/BUILD.md) from the same checkout. The watch runs on supported ARM Wear OS devices based on Android 11 or later. The companion requires Android 9 or later, and Shizuku setup uses Android 11 or later.
+
+If you use a computer to install the apps, enable wireless debugging on the watch and USB or wireless debugging on the phone. Connect both devices with ADB and run these commands from the repo root. Get each serial from `adb devices`.
 
 ```sh
-python3 install.py --bundle . --watch WATCH_SERIAL --phone PHONE_SERIAL --configure-pebble
+adb -s WATCH_SERIAL install -r wearos/app/build/outputs/apk/debug/app-debug.apk
+adb -s PHONE_SERIAL install -r wearos/phone/build/outputs/apk/debug/phone-debug.apk
 ```
 
-`--configure-pebble` requires the official Pebble app on the phone. It performs
-its one-time virtual-watch registration. Enable the bridge on both devices;
-choose the watch on the phone. Select the virtual device in Pebble's Devices tab.
-Grant notifications and precise alarms on the watch. Health/microphone access is
-optional. Open Pebble from the dashboard. Hold the top edge for controls, including Restart safely and Stop
-background worker. Keep the matching watch/phone APKs.
+## On the watch
 
-For setup without ADB, the companion's Connect to Pebble app button supports the
-user-confirmed activity in mobile-setup.patch. That patch must be built into the
-Pebble mobile app; this archive does not contain a modified official mobile APK.
-With the stock app, the button displays a copyable one-time ADB command. Read
-MOBILE_SETUP.md for the integration and its build/validation limits.
+Open **Pebble Wear**. On watches with a **Default Home app** picker, you can make Pebble Wear your Home app.
 
-The phone queues PBWs and resumes partial transfers to the selected watch.
-Health history sync imports measured data from one provider. In 0.9, opening
-Pebble starts a continuous session. For screen-off execution during Doze, use
-Battery & behavior → Allow execution during Doze. Pause the session using its
-notification or dashboard. See SESSION_EXECUTION.md. Paused worker timers can
-run through coalesced Android jobs with a one-minute minimum delay, rather than
-continuous execution. Read README.md and VALIDATION.md for remaining limits.
-ALWAYS_ON_OPTIONS.md explains the ambient/system-face choices; Pebble-only ambient snapshots are implemented in 0.7; accessibility remains deferred.
+As Home, turn the bezel or crown to scroll, press **Back** to go back, and hold **Back** to select. The upper button selects when Wear OS delivers it. Swipe up from the bottom center for **All apps** in either launch mode. In the guide, check **Don’t show again** and tap **OK** to hide it on future launches.
 
-The optional instrumentation APK deliberately installs fixture apps, injects
-synthetic health data, and crashes/restarts the private firmware process. The
-normal setup command does not install or run it. Physical paired operation and
-battery endurance remain unverified.
+## On the phone
+
+1. Ensure the phone and watch are paired in Wear OS. Open Pebble Wear on both devices.
+2. In the phone companion, choose your watch and turn on the connection.
+3. Tap **Add watch to Pebble** and follow the [official app setup](MOBILE_SETUP.md) to install Pebble watchfaces and apps.
+
+For optional health history, choose **Health** and grant the Health Connect permissions you want. See [which health data is shared](HEALTH_MAPPING.md).
+
+You can review watch access under **Settings → Watch behavior → Watch permissions**. The default mode returns to the watch face and parks PebbleOS during sleep. **Keep apps running with screen off** keeps the guest active for longer-running timers and demos. See [sleep and timers](SESSION_EXECUTION.md).

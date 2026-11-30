@@ -1,11 +1,33 @@
 # Health mapping — 0.7
 
-Health Connect can contain much more than a daily total, but the provider decides
-which records it writes and their granularity. It is not a raw sensor archive.
+Health Services on the watch supplies passive daily steps and distance, heart
+rate with permission, and activity state where available. These work with the
+phone disconnected. Health Connect is an optional import for provider history,
+including past sleep sessions, workout records and additional measurements. The
+provider decides which records it writes and at what granularity.
 
 Already imported: selected-provider daily steps/distance/energy, historical BPM,
 measured sleeping intervals/stages and walking/running sessions. Local passive
 watch totals/BPM have priority over corresponding phone imports.
+
+The phone uses Health Connect's aggregation API for daily steps, distance and
+energy, scoped to the selected provider. Health Connect can deduplicate activity
+and sleep aggregates across providers using Android's app priority. This does
+not resolve overlaps in raw workout sessions, sleep stages, heart-rate samples
+or exact step intervals. One provider supplies these details, and the importer
+excludes records written by the official Pebble app.
+
+PebbleOS reads daily activity and history from the Wear OS host. The watch uses
+Wear OS's daily step total when available and falls back to the imported total
+for days without a local observation. These totals are never added together.
+The companion has read-only access to Health Connect. The official Pebble app's
+exporter uses its own database of Pebble health logs, separately from these host
+measurements.
+
+The watch's clock and health data arrive independently. Until the watch has a
+health reading, Health and Workout explain that they are waiting for data and
+point to Wear OS activity access. Wear OS batches delivery, so granting access
+can be followed by a period without readings.
 
 New in 0.7: original step interval counts are preserved in bounded compressed
 Assets, validated and stored transactionally, then transferred to the firmware
