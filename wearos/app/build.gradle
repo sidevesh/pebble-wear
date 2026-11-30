@@ -14,8 +14,8 @@ android {
         applicationId 'org.pebbleos.wear'
         minSdk 30
         targetSdk 36
-        versionCode 16
-        versionName '0.10.0-dev'
+        versionCode rootProject.ext.pebbleVersionCode
+        versionName rootProject.ext.pebbleVersionName
         if (nativeDemo) {
             applicationIdSuffix '.demo'
             versionNameSuffix '-native'

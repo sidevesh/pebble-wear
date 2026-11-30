@@ -1,0 +1,161 @@
+name: Android APKs
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apks-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PEBBLE_BUILD: /tmp/pebble-wear-build
+  ANDROID_BUILD_TOOLS: '36.0.0'
+
+jobs:
+  build:
+    name: Build watch and phone APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Install Android tools
+        run: |
+          sdkmanager --install 'platforms;android-36' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Cache QEMU binaries and keymap
+        id: qemu
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            wearos/app/src/main/jniLibs/*/libpebbleqemu.so
+            /tmp/pebble-wear-build/emulator/qemu/pc-bios/keymaps/en-us
+          key: qemu-ubuntu24-ndk28-v1-${{ hashFiles('tools/wearos/build_emulator.py', 'tools/wearos/emulation-sources.json', 'tools/wearos/qemu/android.patch') }}
+
+      - name: Cache guest firmware assets
+        id: guest
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: wearos/app/src/main/assets/guest
+          key: guest-ubuntu24-sdk0111-v1-${{ hashFiles('firmware/pebbleos.patch', 'tools/wearos/build_guest.py', 'tools/wearos/prepare_firmware.sh', 'tools/wearos/emulation-sources.json') }}
+
+      - name: Prepare native build environment
+        if: steps.qemu.outputs.cache-hit != 'true' || steps.guest.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libclang-dev gettext libncurses-dev libfreetype6-dev
+          mkdir -p "$PEBBLE_BUILD"
+          python3 -m venv .venv
+          .venv/bin/python -m pip install meson ninja
+
+      - name: Build QEMU for both watch architectures
+        if: steps.qemu.outputs.cache-hit != 'true'
+        run: |
+          .venv/bin/python tools/wearos/build_emulator.py --abi arm64-v8a --cache "$PEBBLE_BUILD/emulator"
+          .venv/bin/python tools/wearos/build_emulator.py --abi armeabi-v7a --cache "$PEBBLE_BUILD/emulator"
+
+      - name: Build the PebbleOS guest
+        if: steps.guest.outputs.cache-hit != 'true'
+        run: |
+          sdk_archive=pebbleos-sdk-0.1.11-linux-x86_64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/coredevices/PebbleOS-SDK/releases/download/v0.1.11/$sdk_archive" \
+            --output "$PEBBLE_BUILD/$sdk_archive"
+          echo "27e605f9a4801866f04a35f7d29a71a3e7ee1ff82e18ac12837b991f69137e45  $PEBBLE_BUILD/$sdk_archive" | sha256sum --check
+          mkdir -p "$PEBBLE_BUILD/sdk"
+          tar -xzf "$PEBBLE_BUILD/$sdk_archive" -C "$PEBBLE_BUILD/sdk" --strip-components=1
+          bash tools/wearos/prepare_firmware.sh "$PEBBLE_BUILD/firmware"
+          python="$PWD/.venv/bin/python"
+          (cd "$PEBBLE_BUILD/firmware" && "$python" -m pip install -r requirements.txt)
+          "$python" tools/wearos/build_guest.py \
+            --firmware-source "$PEBBLE_BUILD/firmware" \
+            --qemu-source "$PEBBLE_BUILD/emulator/qemu" \
+            --sdk-root "$PEBBLE_BUILD/sdk"
+
+      - name: Build the Android framebuffer bridge
+        run: python3 tools/wearos/build_shared_display.py
+
+      - name: Assemble APKs
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir -p apks
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            version_name=$RELEASE_TAG
+            if [[ "$RELEASE_TAG" == v[0-9]* ]]; then version_name=${RELEASE_TAG#v}; fi
+            ./wearos/gradlew -p wearos --no-daemon :app:assembleRelease :phone:assembleRelease \
+              "-PpebbleVersionName=$version_name" "-PpebbleVersionCode=$((16 + GITHUB_RUN_NUMBER))"
+            cp wearos/app/build/outputs/apk/release/app-release-unsigned.apk apks/watch.apk
+            cp wearos/phone/build/outputs/apk/release/phone-release-unsigned.apk apks/phone.apk
+          else
+            ./wearos/gradlew -p wearos --no-daemon :app:assembleDebug :phone:assembleDebug
+            cp wearos/app/build/outputs/apk/debug/app-debug.apk apks/watch.apk
+            cp wearos/phone/build/outputs/apk/debug/phone-debug.apk apks/phone.apk
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-apks
+          path: apks/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Sign and attach release APKs
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-apks
+          path: unsigned
+
+      - name: Install signing tools
+        run: sdkmanager --install "build-tools;$ANDROID_BUILD_TOOLS"
+
+      - name: Sign watch and phone with the same certificate
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          : "${SIGNING_KEYSTORE:?Set ANDROID_SIGNING_KEYSTORE in repository secrets}"
+          : "${SIGNING_PASSWORD:?Set ANDROID_SIGNING_PASSWORD in repository secrets}"
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEYSTORE" | base64 --decode > "$key"
+          mkdir -p signed
+          for device in watch phone; do
+            "$tools/zipalign" -P 16 -f 4 "unsigned/$device.apk" "$RUNNER_TEMP/$device-aligned.apk"
+            "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias pebble-wear \
+              --ks-pass env:SIGNING_PASSWORD --out "signed/pebble-wear-$device.apk" "$RUNNER_TEMP/$device-aligned.apk"
+            "$tools/apksigner" verify "signed/pebble-wear-$device.apk"
+          done
+          (cd signed && sha256sum pebble-wear-watch.apk pebble-wear-phone.apk > SHA256SUMS.txt)
+
+      - name: Attach the downloads to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            signed/pebble-wear-watch.apk signed/pebble-wear-phone.apk signed/SHA256SUMS.txt

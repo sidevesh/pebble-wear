@@ -19,15 +19,7 @@ mkdir -p "$PEBBLE_WEAR_BUILD"
 python3 -m venv .venv
 . .venv/bin/activate
 
-git clone https://github.com/coredevices/PebbleOS.git "$PEBBLE_WEAR_BUILD/firmware"
-git -C "$PEBBLE_WEAR_BUILD/firmware" checkout --detach 5ce87225aadcbd570618703f9147d6ce85119aea
-git -C "$PEBBLE_WEAR_BUILD/firmware" apply "$PWD/firmware/pebbleos.patch"
-git -C "$PEBBLE_WEAR_BUILD/firmware" submodule update --init --depth 1 -- \
-  third_party/cmsis_core/CMSIS third_party/nanopb/nanopb \
-  third_party/tinymt/TinyMT third_party/qr_code_generator/QR-Code-generator \
-  third_party/uzlib/uzlib third_party/upng/upng third_party/samsa/samsa \
-  third_party/nimble/mynewt-nimble third_party/resources/iconography \
-  third_party/mbedtls/mbedtls third_party/speex/speex third_party/moddable/moddable
+bash tools/wearos/prepare_firmware.sh "$PEBBLE_WEAR_BUILD/firmware"
 
 (cd "$PEBBLE_WEAR_BUILD/firmware" && python -m pip install -r requirements.txt)
 python tools/wearos/build_emulator.py --abi arm64-v8a --cache "$PEBBLE_WEAR_BUILD/emulator"
@@ -41,6 +33,12 @@ python tools/wearos/build_shared_display.py
 ```
 
 The APKs are `wearos/app/build/outputs/apk/debug/app-debug.apk` and `wearos/phone/build/outputs/apk/debug/phone-debug.apk`. Keep the matching pair. Wear Data Layer requires both builds to share the application ID and signing certificate.
+
+## Publish a release
+
+Create a GitHub release for the commit you want to ship. Publishing it starts the [Android APKs workflow](../.github/workflows/apks.yml). The workflow builds from the release tag and attaches `pebble-wear-watch.apk`, `pebble-wear-phone.apk`, and `SHA256SUMS.txt`. You can also run the workflow manually to get a debug APK pair from the Actions run.
+
+The release job signs both APKs with the same PKCS#12 keystore. Repository secrets `ANDROID_SIGNING_KEYSTORE` and `ANDROID_SIGNING_PASSWORD` hold the Base64-encoded keystore and its password. The signing alias is `pebble-wear`. Keep a secure backup of that key so later releases can update an existing install.
 
 ## Test on the watch or emulator
 

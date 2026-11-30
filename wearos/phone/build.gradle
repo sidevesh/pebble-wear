@@ -6,8 +6,8 @@ android {
         applicationId 'org.pebbleos.wear'
         minSdk 28
         targetSdk 36
-        versionCode 16
-        versionName '0.10.0-dev'
+        versionCode rootProject.ext.pebbleVersionCode
+        versionName rootProject.ext.pebbleVersionName
     }
     sourceSets.main.java.srcDirs += ['../common/src/main/java', '../common-ui/src/main/java']
     sourceSets.main.res.srcDirs += ['../common-ui/src/main/res']

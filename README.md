@@ -21,8 +21,10 @@ Pebble Wear runs the full 32-bit PebbleOS firmware inside QEMU on the watch. The
 
 ## Try it
 
-1. [Build the watch app and companion](docs/BUILD.md). Open Pebble Wear on the watch to try it on its own.
-2. [Install the matching pair](wearos/SETUP.md) for phone controls, supported health data, and app transfers.
+**[Download the watch APK](https://github.com/sidevesh/pebble-wear/releases/latest/download/pebble-wear-watch.apk)** · **[Download the phone APK](https://github.com/sidevesh/pebble-wear/releases/latest/download/pebble-wear-phone.apk)** · [Release notes and checksums](https://github.com/sidevesh/pebble-wear/releases/latest)
+
+1. [Install the APKs](wearos/SETUP.md). Open Pebble Wear on the watch to try it on its own.
+2. Install the matching companion for phone controls, supported health data, and app transfers.
 3. [Connect the official Pebble app](wearos/MOBILE_SETUP.md) to install Pebble apps and watchfaces. The phone companion guides you through Shizuku or a computer setup.
 
 If your watch lets you choose a default Home app, you can set it to **Pebble Wear**. Turn the bezel or crown to scroll, press **Back** to go back, and hold **Back** to select. Swipe up from the **bottom center** for **All apps**. The shortcut guide includes a **Don’t show again** checkbox.
@@ -45,6 +47,6 @@ The app has been exercised on a Galaxy Watch 4 Classic and in a Wear OS emulator
 | [`tools/wearos`](tools/wearos) | Guest, QEMU, and framebuffer build tools |
 | [`docs`](docs) | Build instructions and screenshots |
 
-[How emulation works](wearos/FULL_EMULATION.md) · [Sleep and timers](wearos/SESSION_EXECUTION.md) · [Compatibility notes](wearos/COMPATIBILITY.md)
+[Build from source](docs/BUILD.md) · [How emulation works](wearos/FULL_EMULATION.md) · [Sleep and timers](wearos/SESSION_EXECUTION.md) · [Compatibility notes](wearos/COMPATIBILITY.md)
 
 Firmware and emulator dependencies retain their upstream notices. See the [PebbleOS license](firmware/LICENSE.upstream) and [bundled emulator notices](wearos/app/src/main/assets/licenses/).

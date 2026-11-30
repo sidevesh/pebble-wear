@@ -2,3 +2,8 @@ plugins {
     id 'com.android.application' version '8.13.2' apply false
     id 'org.jetbrains.kotlin.android' version '2.2.10' apply false
 }
+
+ext {
+    pebbleVersionName = providers.gradleProperty('pebbleVersionName').getOrElse('0.10.0-dev')
+    pebbleVersionCode = providers.gradleProperty('pebbleVersionCode').map { it.toInteger() }.getOrElse(16)
+}
