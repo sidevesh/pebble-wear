@@ -27,7 +27,7 @@ Pebble Wear runs the full 32-bit PebbleOS firmware inside QEMU on the watch. The
 2. Install the matching companion for phone controls, supported health data, and app transfers.
 3. [Connect the official Pebble app](wearos/MOBILE_SETUP.md) to install Pebble apps and watchfaces. The phone companion guides you through Shizuku or a computer setup.
 
-If your watch lets you choose a default Home app, you can set it to **Pebble Wear**. Turn the bezel or crown to scroll, press **Back** to go back, and hold **Back** to select. Swipe up from the **bottom center** for **All apps**. The shortcut guide includes a **Don’t show again** checkbox.
+If your watch lets you choose a default Home app, you can set it to **Pebble Wear**. Turn the bezel or crown to scroll, press **Back** to go back, and tap the circle on the right to select. Swipe up from the **bottom center** for **All apps**. The shortcut guide includes a **Don’t show again** checkbox.
 
 ## What’s supported
 

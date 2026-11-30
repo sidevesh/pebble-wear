@@ -49,7 +49,8 @@ public final class MainActivity extends FragmentActivity
     private enum Screen { INTERACTIVE, AMBIENT, HIDDEN }
     private Screen screen;
     private boolean wearAmbient, homeApp, guideShowing, guidePresented, idleWatchfaceRequested, idleOnAwakeDisplay;
-    private boolean backDown;
+    private int backKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+    private boolean backKeyHeld;
     private boolean resumed;
     private boolean permissionInProgress;
     private boolean accessOpening;
@@ -460,7 +461,12 @@ public final class MainActivity extends FragmentActivity
             if ((heldKeys & (1 << key)) != 0) RuntimeBridge.INSTANCE.key(key, false);
         }
         heldKeys = 0;
-        backDown = false;
+        backKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+        backKeyHeld = false;
+    }
+
+    private static boolean isBackKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_STEM_1;
     }
 
     private int pebbleKey(int keyCode) {
@@ -469,7 +475,6 @@ public final class MainActivity extends FragmentActivity
             case KeyEvent.KEYCODE_DPAD_DOWN -> 3;
             case KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> 2;
             case KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_STEM_PRIMARY -> homeApp ? 2 : -1;
-            case KeyEvent.KEYCODE_STEM_1 -> homeApp ? 0 : -1;
             default -> -1;
         };
     }
@@ -487,8 +492,13 @@ public final class MainActivity extends FragmentActivity
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && homeApp && canForwardInput()) {
-            backDown = true;
+        if (isBackKey(keyCode) && homeApp && canForwardInput()) {
+            if (event.getRepeatCount() == 0) {
+                backKeyDown = keyCode;
+                backKeyHeld = false;
+            } else if (keyCode == backKeyDown && event.isLongPress()) {
+                backKeyHeld = true;
+            }
             return true;
         }
         int key = pebbleKey(keyCode);
@@ -503,10 +513,12 @@ public final class MainActivity extends FragmentActivity
     }
 
     @Override public boolean onKeyUp(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && backDown) {
-            backDown = false;
-            if (!event.isCanceled()) {
-                press(event.getEventTime() - event.getDownTime() >= ViewConfiguration.getLongPressTimeout() ? 2 : 0);
+        if (isBackKey(keyCode) && keyCode == backKeyDown) {
+            backKeyDown = KeyEvent.KEYCODE_UNKNOWN;
+            // A held hardware Back may be claimed by the watch for its own shortcut.
+            if (!backKeyHeld && !event.isCanceled() && hasWindowFocus() && canForwardInput()
+                    && event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout()) {
+                press(0);
             }
             return true;
         }

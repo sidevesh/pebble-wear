@@ -15,7 +15,7 @@ Release APKs share a dedicated signing key. Switching from a development APK sig
 
 Open **Pebble Wear**. On watches with a **Default Home app** picker, you can make Pebble Wear your Home app.
 
-As Home, turn the bezel or crown to scroll, press **Back** to go back, and hold **Back** to select. The upper button selects when Wear OS delivers it. Swipe up from the bottom center for **All apps** in either launch mode. In the guide, check **Don’t show again** and tap **OK** to hide it on future launches.
+As Home, turn the bezel or crown to scroll, press **Back** to go back, and tap the circle on the right to select. Swipe up from the bottom center for **All apps** in either launch mode. In the guide, check **Don’t show again** and tap **OK** to hide it on future launches.
 
 ## On the phone
 
