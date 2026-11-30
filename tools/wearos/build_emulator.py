@@ -86,6 +86,11 @@ def dependencies(cache, prefix, abi, ndk, env, jobs):
     triple = (
         "aarch64-linux-android" if abi == "arm64-v8a" else "armv7a-linux-androideabi"
     )
+    package_config = prefix / "lib/pkgconfig"
+    package_config.mkdir(parents=True, exist_ok=True)
+    (package_config / "zlib.pc").write_text(
+        "Name: zlib\nDescription: Android system zlib\nVersion: 1.2.13\nLibs: -lz\n"
+    )
     cross = cache / (abi + ".ini")
     cross.write_text(f"""[binaries]
 c = '{llvm}/{triple}30-clang'
@@ -100,6 +105,7 @@ cpu = '{"aarch64" if abi == "arm64-v8a" else "armv7"}'
 endian = 'little'
 [properties]
 needs_exe_wrapper = true
+pkg_config_libdir = ['{package_config}']
 [built-in options]
 c_args = ['-Os', '-fPIC']
 pkg_config_path = ['{prefix}/lib/pkgconfig']
@@ -204,9 +210,6 @@ default_library = 'static'
             env=env,
         )
         run("ninja", "-C", build, "-j", jobs, "install", cwd=cache, env=env)
-    (prefix / "lib/pkgconfig/zlib.pc").write_text(
-        "Name: zlib\nDescription: Android system zlib\nVersion: 1.2.13\nLibs: -lz\n"
-    )
     wrapper = cache / (abi + "-pkg-config")
     # Arguments stay separate; generated wrapper contains only build-controlled paths.
     import shlex
