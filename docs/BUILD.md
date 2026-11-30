@@ -6,7 +6,7 @@ The watch and phone use one Gradle project. The watch build also needs a PebbleO
 
 - Android SDK Platform 36, Android NDK `28.2.13676358`, Android platform-tools, and JDK 17.
 - Python 3.12 or later, CMake, Ninja, Meson, `pkg-config`, and a host C/C++ toolchain.
-- [PebbleOS SDK 0.1.11](https://github.com/coredevices/PebbleOS-SDK/releases/tag/v0.1.11). Set `PEBBLEOS_SDK_ROOT` to the extracted SDK directory containing `arm-none-eabi/`.
+- [PebbleOS SDK 0.1.11](https://github.com/coredevices/PebbleOS-SDK/releases/tag/v0.1.11). Run the bundle's `install.sh`, then set `PEBBLEOS_SDK_ROOT` to the installed SDK directory containing `arm-none-eabi/`.
 
 Run the following from the Pebble Wear repo root. Use a build directory with no spaces for the upstream QEMU and firmware tools.
 

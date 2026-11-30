@@ -68,14 +68,10 @@ jobs:
             "https://github.com/coredevices/PebbleOS-SDK/releases/download/v0.1.11/$sdk_archive" \
             --output "$PEBBLE_BUILD/$sdk_archive"
           echo "27e605f9a4801866f04a35f7d29a71a3e7ee1ff82e18ac12837b991f69137e45  $PEBBLE_BUILD/$sdk_archive" | sha256sum --check
-          mkdir -p "$PEBBLE_BUILD/sdk"
-          tar -xzf "$PEBBLE_BUILD/$sdk_archive" -C "$PEBBLE_BUILD/sdk"
-          sdk_strip=$(find "$PEBBLE_BUILD/sdk" -path '*/arm-none-eabi/bin/arm-none-eabi-strip' -print -quit)
-          if [[ ! -f "$sdk_strip" ]]; then
-            echo 'The PebbleOS SDK archive is missing the ARM toolchain.' >&2
-            exit 1
-          fi
-          sdk_root=${sdk_strip%/arm-none-eabi/bin/arm-none-eabi-strip}
+          sdk_bundle="$PEBBLE_BUILD/${sdk_archive%.tar.gz}"
+          sdk_root="$PEBBLE_BUILD/sdk"
+          tar -xzf "$PEBBLE_BUILD/$sdk_archive" -C "$PEBBLE_BUILD"
+          bash "$sdk_bundle/install.sh" --prefix "$sdk_root" --defaults
           qemu_revision=$(jq -r .qemu.revision tools/wearos/emulation-sources.json)
           curl --fail --silent --show-error --location --retry 3 \
             "https://raw.githubusercontent.com/coredevices/qemu/$qemu_revision/pc-bios/keymaps/en-us" \
